@@ -454,6 +454,23 @@ const TIME_MAX_RTT_MS = 5000;
 /** After a failed `time.now`, fall back to Date.now() for this long before asking again. */
 const TIME_RETRY_MS = 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The daily round key for the UTC day containing `epochMs`: `day-YYYY-MM-DD`,
+ * zero-padded. The platform recognises a game's daily rounds by this exact
+ * shape (season boards, streaks), so build it here rather than by hand: a
+ * local date, or a missing zero, is a round the server doesn't count.
+ * Days turn over at 00:00 UTC, the same moment as OddsRabbit's own dailies.
+ */
+export function dailyRoundKeyAt(epochMs: number): string {
+  const date = new Date(epochMs);
+  if (Number.isNaN(date.getTime())) throw new TypeError('dailyRoundKeyAt: not a valid time');
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `day-${date.getUTCFullYear()}-${month}-${day}`;
+}
+
 /** The device's IANA zone, or undefined where Intl cannot say. */
 function deviceTimeZone(): string | undefined {
   try {
@@ -881,6 +898,23 @@ export interface OddsRabbitGlobal {
      * `capabilities.has('time.now')` if you need to know which you got.
      */
     now(): Promise<number>;
+
+    /**
+     * Today's daily round key, `day-YYYY-MM-DD` in UTC by the server's clock,
+     * e.g. `'day-2026-12-03'`. Use it as the `roundKey` of your daily's
+     * scores; it is the one name the platform reads as a day. Pass `daysAgo`
+     * (a whole number, 0 or more) for an earlier day, e.g. 1 for yesterday's
+     * board.
+     *
+     * Days turn over at 00:00 UTC (7pm in New York, 4pm in Los Angeles), so
+     * don't label it with the player's local date. One daily per game: give
+     * other boards (practice, levels, a hard mode) names that don't start
+     * with `day-`.
+     *
+     * Needs no host verb, so it works everywhere. Resolves from `time.now()`,
+     * which falls back to the device clock when the server can't be asked.
+     */
+    dailyRoundKey(daysAgo?: number): Promise<string>;
   };
 
   /**
@@ -1641,6 +1675,13 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
           this.timeInFlight = null;
         });
       return this.timeInFlight;
+    },
+
+    dailyRoundKey: async (daysAgo = 0): Promise<string> => {
+      if (!Number.isInteger(daysAgo) || daysAgo < 0) {
+        throw new TypeError('time.dailyRoundKey: daysAgo must be a whole number, 0 or more');
+      }
+      return dailyRoundKeyAt((await this.time.now()) - daysAgo * DAY_MS);
     },
   };
 

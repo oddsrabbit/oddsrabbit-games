@@ -100,6 +100,10 @@ const ERRORS_KEY = 'oddsrabbit:playground:v1:errors';
 /** Must match DEV_GUEST_STORAGE_PREFIX in src/host/host.ts. */
 const GUEST_PREFIX = (slug: string) => `oddsrabbit:apps-dev:${slug}:`;
 const LOG_LIMIT = 300;
+/** Where uploaded builds are served (workers/game-builds in the website repo). */
+const GAMES_DOMAIN = 'oddsrabbitgames.com';
+/** How long a clear may take before the game is loaded anyway. */
+const CLEAR_TIMEOUT_MS = 5000;
 
 const DAILY_EXAMPLE = JSON.stringify(
   { '*': { content: { answer: 'CARROT' } }, '2026-10-22': { content: { answer: 'BUNNY' }, reveals: [{ hint: 'first' }] } },
@@ -416,6 +420,46 @@ function loadGame(): void {
   hostFrame.src = url.toString();
   watchHostDocument(previous);
   renderData();
+}
+
+/**
+ * The address that wipes what an uploaded build saved in the browser without
+ * the SDK (localStorage, sessionStorage, IndexedDB), or null for a game on the
+ * developer's own server, which this page can't clear.
+ */
+function clearDataUrl(gameUrl: string): string | null {
+  try {
+    const url = new URL(gameUrl);
+    if (url.protocol !== 'https:' || !url.hostname.endsWith(`.${GAMES_DOMAIN}`)) return null;
+    return `${url.origin}/clear-data`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads that address in a hidden frame. It answers Clear-Site-Data, and since
+ * the frame sits under this page like the game's does, the browser clears the
+ * same copy of the game's storage the game reads here. The game is unloaded
+ * first so it can't save again on its way out. Resolves once the frame loads,
+ * or after CLEAR_TIMEOUT_MS; a cross-origin frame can't say whether it worked.
+ */
+function clearGameStorage(url: string): Promise<void> {
+  hostFrame.src = 'about:blank';
+  return new Promise((resolve) => {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    let timer = 0;
+    const finish = () => {
+      clearTimeout(timer);
+      frame.remove();
+      resolve();
+    };
+    timer = window.setTimeout(finish, CLEAR_TIMEOUT_MS);
+    frame.addEventListener('load', finish, { once: true });
+    frame.src = url;
+    document.body.appendChild(frame);
+  });
 }
 
 /**
@@ -1000,7 +1044,14 @@ function bind(): void {
     renderData();
   });
   $('reset').addEventListener('click', () => {
-    openDialog('Reset all test data?', [el('p', { text: `Saves, scores, reminders, gifts, visits, submissions, clover and purchases for "${config.slug}" are removed.` })], [
+    const clearUrl = clearDataUrl(config.gameUrl);
+    const ownStorage = clearUrl
+      ? 'So is anything the game saved in the browser itself, without the SDK (localStorage, IndexedDB).'
+      : "A game served from your own machine keeps what it saves in the browser itself: clear that in your browser's developer tools.";
+    openDialog('Reset all test data?', [
+      el('p', { text: `Saves, scores, reminders, gifts, visits, submissions, clover and purchases for "${config.slug}" are removed.` }),
+      el('p', { text: ownStorage }),
+    ], [
       { label: 'Cancel', onClick: () => undefined },
       {
         label: 'Reset',
@@ -1009,7 +1060,8 @@ function bind(): void {
           platform.state = emptyState();
           for (const [key] of guestSaves()) localStorage.removeItem(GUEST_PREFIX(config.slug) + key);
           saveState();
-          loadGame();
+          if (clearUrl) void clearGameStorage(clearUrl).then(loadGame);
+          else loadGame();
         },
       },
     ]);
