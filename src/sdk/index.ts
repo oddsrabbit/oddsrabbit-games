@@ -1,4 +1,5 @@
 import { OddsRabbitSDK, type OddsRabbitGlobal } from './sdk';
+import { listenForInspect } from './dev-storage';
 
 export type {
   OddsRabbitGlobal,
@@ -68,6 +69,7 @@ declare global {
 if (typeof window !== 'undefined' && !window.OddsRabbit) {
   window.OddsRabbit = sdk;
   attachToHost();
+  listenForInspect();
 }
 
 /**

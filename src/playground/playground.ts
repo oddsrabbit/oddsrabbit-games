@@ -43,6 +43,13 @@ import {
   type PlaygroundUser,
   type Reminder,
 } from './fake-platform';
+import {
+  DEV_STORAGE_REPORT,
+  isDevStorageReport,
+  type DevStorageReportMessage,
+  type StorageArea,
+  type StorageReport,
+} from '../sdk/dev-storage';
 
 type Device = 'web' | 'iphone' | 'android';
 type HostKind = 'web' | 'app';
@@ -397,6 +404,8 @@ function sendInit(): void {
 function loadGame(): void {
   if (!config.gameUrl) return;
   hostReady = false;
+  browserStorage = null;
+  storageRequestId = null;
   platform = makePlatform();
   try {
     const typed = config.initialState.trim() ? (JSON.parse(config.initialState) as Record<string, unknown>) : null;
@@ -420,6 +429,7 @@ function loadGame(): void {
   hostFrame.src = url.toString();
   watchHostDocument(previous);
   renderData();
+  renderBrowserStorage();
 }
 
 /**
@@ -560,6 +570,13 @@ window.addEventListener('message', (event) => {
   if (data.type === 'host-ready') {
     hostReady = true;
     sendInit();
+    // Let the game start up and write what it writes, then look.
+    setTimeout(checkBrowserStorage, STORAGE_CHECK_DELAY_MS);
+    return;
+  }
+  if (data.type === 'host-dev-storage-report') {
+    const report = { ...data, type: DEV_STORAGE_REPORT };
+    if (isDevStorageReport(report)) onStorageReport(report);
     return;
   }
   if (typeof data.correlationId !== 'string') return;
@@ -859,6 +876,87 @@ function renderData(): void {
   );
 }
 
+// ---- the game's own browser storage -------------------------------------------
+//
+// What the game keeps in localStorage, IndexedDB and the like on its own
+// origin, outside OddsRabbit storage. Only the SDK inside the game can read or
+// clear it (src/sdk/dev-storage.ts); the host passes the messages through.
+
+const STORAGE_CHECK_DELAY_MS = 1500;
+const STORAGE_ANSWER_MS = 3000;
+
+const AREA_LABELS: Record<StorageArea, string> = {
+  localStorage: 'localStorage',
+  sessionStorage: 'sessionStorage',
+  indexedDB: 'IndexedDB',
+  cacheStorage: 'Cache Storage',
+  cookie: 'Cookie',
+  fileSystem: 'File system',
+  serviceWorker: 'Service worker',
+};
+
+/** The last answer, 'waiting' while asking, 'silent' when the game didn't answer. */
+let browserStorage: StorageReport | 'waiting' | 'silent' | null = null;
+let storageRequestId: string | null = null;
+
+function checkBrowserStorage(): void {
+  if (!hostReady) return;
+  const id = `storage-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  storageRequestId = id;
+  browserStorage = 'waiting';
+  renderBrowserStorage();
+  post({ type: 'host-dev-storage', id });
+  setTimeout(() => {
+    if (storageRequestId !== id) return;
+    storageRequestId = null;
+    browserStorage = 'silent';
+    renderBrowserStorage();
+  }, STORAGE_ANSWER_MS);
+}
+
+function onStorageReport(message: DevStorageReportMessage): void {
+  if (message.id !== storageRequestId) return;
+  storageRequestId = null;
+  browserStorage = message.report;
+  renderBrowserStorage();
+}
+
+function formatSize(chars: number): string {
+  return chars < 1024 ? `${chars} chars` : `${(chars / 1024).toFixed(1)}k chars`;
+}
+
+function renderBrowserStorage(): void {
+  const state = browserStorage;
+  const summary = $('browser-storage-count');
+  const list = $('browser-storage');
+  const hint = $('browser-storage-hint');
+  hint.hidden = true;
+  if (state === null || state === 'waiting') {
+    summary.textContent = state === 'waiting' ? 'checking…' : '';
+    list.replaceChildren(el('li', { className: 'muted', text: state === 'waiting' ? 'Asking the game…' : 'Load the game to check.' }));
+    return;
+  }
+  if (state === 'silent') {
+    summary.textContent = 'unknown';
+    list.replaceChildren(el('li', { className: 'muted', text: "The game didn't answer. It needs the current SDK (sdk-v1.js) to be checked from here." }));
+    return;
+  }
+  summary.textContent = state.entries.length ? `${state.entries.length} found` : 'none';
+  hint.hidden = state.entries.length === 0;
+  const rows = state.entries.map((e) =>
+    el('li', {}, [
+      el('span', { className: 'muted', text: AREA_LABELS[e.area] ?? e.area }),
+      el('code', { className: 'grow', text: e.name }),
+      el('span', { className: 'muted', text: e.size !== undefined ? formatSize(e.size) : '' }),
+    ])
+  );
+  const problems = state.problems.map((p) => el('li', { className: 'muted', text: p }));
+  list.replaceChildren(
+    ...(rows.length ? rows : [el('li', { className: 'muted', text: 'Nothing: the game keeps its data in OddsRabbit storage only.' })]),
+    ...problems
+  );
+}
+
 function deliver(): void {
   for (const reminder of platform.deliverDue()) {
     toast(`Reminder delivered: ${reminder.title} — ${reminder.body}`);
@@ -1066,6 +1164,13 @@ function bind(): void {
       },
     ]);
   });
+  $('check-storage').addEventListener('click', () => {
+    if (!hostReady) {
+      toast('Load the game first.');
+      return;
+    }
+    checkBrowserStorage();
+  });
 
   const verbs = $('error-verb') as HTMLSelectElement;
   verbs.replaceChildren(...SIMULATED.map((v) => {
@@ -1106,6 +1211,7 @@ syncControls();
 bind();
 renderErrorRules();
 renderData();
+renderBrowserStorage();
 setInterval(deliver, 15_000);
 setInterval(syncStatusBar, 500);
 if (config.gameUrl) loadGame();
