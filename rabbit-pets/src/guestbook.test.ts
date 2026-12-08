@@ -3,8 +3,8 @@ import test from 'node:test';
 
 import { starterBurrow } from './decor';
 import {
-  buyCover, coverOf, isNote, MAX_PINS, noteText, OPENERS, phraseCode, phraseOf, PRAISE, readKind, readPins, stampCode,
-  stampOf, stampsFor, STAMPS, SUBJECTS, subjectsFor, togglePin, useCover, visitKind,
+  buyCover, coverOf, visitorsToShow, isNote, MAX_VISITORS, MAX_PINS, noteText, OPENERS, phraseCode, phraseOf, pinPlan, PRAISE, readVisitors, readKind,
+  readPins, stampCode, stampOf, stampsFor, STAMPS, SUBJECTS, togglePin, useCover, visitKind,
 } from './guestbook';
 import { GUESTBOOK_MAX, signGuestbook, type GuestEntry, type Journal } from './journal';
 import { newPet } from './sim';
@@ -59,14 +59,6 @@ test("she can sign with the free stamps, and with anything she's collected", () 
   assert.deepEqual(stampsFor(s).slice(5), ['acorn', 'moonstone']);
 });
 
-test('subjects for a friend: the general ones that fit, then their own pieces', () => {
-  const plain = subjectsFor({ items: [] });
-  assert.ok(plain.includes(sub('your burrow')) && !plain.includes(sub('your garden')), 'no garden shared, none offered');
-  const theirs = subjectsFor({ items: [{ id: 'fireplace' }, { id: 'fireplace' }, { id: 'nonsense' }], garden: { meadow: [], yard: { patch: 1 } } });
-  assert.ok(theirs.includes(sub('your garden')) && theirs.includes(sub('your meadow')) && theirs.includes(sub('your yard')));
-  assert.equal(theirs.filter((i) => i === sub('#fireplace')).length, 1, 'each piece once; unknown ones left out');
-});
-
 test('pins: toggled, at most four, the oldest goes; a pinned signature is never trimmed from the book', () => {
   let pins = togglePin(undefined, 'a');
   for (const u of ['b', 'c', 'd', 'e']) pins = togglePin(pins, u);
@@ -95,6 +87,49 @@ test('pins and cover go in her snapshot, and a friend\'s are checked on the way 
   const plain = readShowcase(JSON.parse(JSON.stringify(buildShowcase(pet(), starterBurrow()))));
   assert.equal(plain?.pinned, undefined);
   assert.equal(plain?.cover, undefined, 'the classic cover goes without saying');
+});
+
+const V = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+test('typed pins travel as their visit uuid, next to old picked ones; a pin with neither drops', () => {
+  const old = phraseCode({ o: 1, s: sub('#fireplace'), p: 0 });
+  assert.deepEqual(readPins([{ r: 'Bun', v: V.toUpperCase(), s: 'acorn' }, { r: 'Ok', n: old }, { r: 'No', v: 'nope' }, { r: 'Both', n: 'cozy', v: V }]),
+    [{ r: 'Bun', v: V, s: 'acorn' }, { r: 'Ok', n: old }, { r: 'Both', n: 'cozy' }]);
+  assert.deepEqual(readPins([{ r: 'None' }]), [], 'neither n nor v');
+  const pins = [{ r: 'Bun', v: V, c: 'snow' as const }];
+  assert.deepEqual(readShowcase(JSON.parse(JSON.stringify(buildShowcase(pet(), starterBurrow(), pins))))?.pinned, pins);
+});
+
+test('pinning works out the pin that comes down to make room', () => {
+  assert.deepEqual(pinPlan(['a', 'b', 'c', 'd'], 'e'), { next: ['b', 'c', 'd', 'e'], evicted: 'a' });
+  assert.deepEqual(pinPlan(['a', 'b'], 'c'), { next: ['a', 'b', 'c'], evicted: null });
+  assert.deepEqual(pinPlan(['a', 'b'], 'a'), { next: ['b'], evicted: null });
+});
+
+test('old notes still read after the picker went', () => {
+  const code = phraseCode({ o: 1, s: sub('#fireplace'), p: 0 });
+  assert.equal(readKind(`snack-${code}-s0b`).note, code);
+  assert.equal(noteText(code, 'Mochi'), 'Wow, your fireplace is so cozy!');
+  assert.equal(readKind('pat-cozy').note, 'cozy');
+  assert.equal(noteText('cozy', 'Mochi'), 'Your burrow is so cozy!');
+});
+
+test("the week's visitors: one per visitor, newest first, coats and stamps only", () => {
+  const DAY = 86_400_000;
+  const book = [
+    { atMs: NOON - 1000, from: 'mika', stamp: 'acorn', look: { coat: 'snow' } },
+    { atMs: NOON - 2000, from: 'mika', stamp: 'heart', look: { coat: 'snow' } },
+    { atMs: NOON - 3000, from: 'jo', stamp: 'nope', look: { coat: 'plaid' } },
+    { atMs: NOON - 8 * DAY, from: 'old', stamp: 'heart' },
+  ];
+  assert.deepEqual(visitorsToShow(book, NOON), [{ s: 'acorn', c: 'snow' }, {}]);
+  const many = Array.from({ length: 12 }, (_, i) => ({ atMs: NOON - i, from: `f${i}`, stamp: 'heart' }));
+  assert.equal(visitorsToShow(many, NOON).length, MAX_VISITORS);
+  const guests = visitorsToShow(book, NOON);
+  const d = readShowcase(JSON.parse(JSON.stringify(buildShowcase(pet(), starterBurrow(), undefined, guests))));
+  assert.deepEqual(d?.visitors, guests);
+  assert.deepEqual(readVisitors([{ s: 'acorn', c: 'snow', r: 'Name' }, 7, { s: 'zz' }, ...Array(10).fill({})]).slice(0, 3), [{ s: 'acorn', c: 'snow' }, {}, {}]);
+  assert.equal(readVisitors(Array(20).fill({})).length, MAX_VISITORS);
 });
 
 test('covers: the classic is free; others are bought once, then swapped freely', () => {

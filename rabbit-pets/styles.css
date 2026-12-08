@@ -1065,8 +1065,6 @@ button.tchip { font: inherit; color: var(--ink); cursor: pointer; }
 .visit-care .act small { font-size: 11px; font-weight: 600; color: var(--ink-2); }
 .visit-care .act[aria-pressed="true"] { background: #fff1e4; outline: 3px solid var(--carrot); outline-offset: 1px; }
 .visit-care .act .helps { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 0 6px; background: var(--carrot); border: 2px solid var(--ink); border-radius: 999px; font-size: 10px; font-weight: 800; }
-.note-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
-.note-chips::-webkit-scrollbar { display: none; }
 .note-chip { flex-shrink: 0; min-height: 34px; padding: 0 12px; background: #fff; color: var(--ink); border: 2px solid var(--cream-2); border-radius: 999px; font: 600 13px var(--body); white-space: nowrap; }
 .note-chip[aria-pressed="true"] { background: var(--ink); color: var(--cream); border-color: var(--ink); }
 .also-gift { display: flex; align-items: center; gap: 10px; padding-top: 8px; border-top: 2px dashed var(--paper-2); }
@@ -1216,8 +1214,29 @@ button.chip:active { transform: translateY(1px); }
 .note-row { display: flex; gap: 6px; align-items: center; }
 .stamp-chip { flex-shrink: 0; width: 38px; height: 34px; display: flex; align-items: center; justify-content: center; background: var(--cream); border: 2px dashed var(--ink-2); border-radius: 8px; }
 .note-chip.write { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-.note-preview { margin: 0; padding: 12px 14px; background: #fff; border: 2px solid var(--cream-2); border-radius: 10px; font-style: italic; font-size: 16px; line-height: 1.4; }
-.compose-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* a note in a visitor's own words (visit-notes.md): the readable body font, never the pixel one */
+.typed-note { font-family: var(--body); overflow-wrap: anywhere; }
+.note-label { position: relative; display: block; }
+/* 16px or more, so iOS doesn't zoom into the field */
+.note-field { display: block; width: 100%; box-sizing: border-box; min-height: 88px; padding: 12px 14px 24px; resize: none; background: #fff; color: var(--ink); border: 2px solid var(--cream-2); border-radius: 10px; font: 500 16px/1.4 var(--body); }
+.note-field:focus { outline: 3px solid var(--carrot); outline-offset: 1px; border-color: var(--ink); }
+.note-count { position: absolute; right: 10px; bottom: 6px; font-size: 11px; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.note-error { margin: 0; padding: 8px 12px; background: #fde8e4; border: 2px solid #c2452f; border-radius: 10px; font-size: 14px; color: #7a2214; }
+.note-error[hidden] { display: none; }
+.note-gate { margin: 2px 0 0; font-size: 12px; color: var(--ink-2); }
+.note-gate[hidden], .note-chip[hidden] { display: none; }
+.note-after { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 2px dashed var(--paper-2); }
+.note-after[hidden] { display: none; }
+.note-after .txt { flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 13px; }
+.note-after .quote { font-style: italic; font-size: 13px; }
+/* a signature's buttons: the note's "⋯", then its pin */
+.sig-acts { flex-shrink: 0; align-self: center; display: flex; gap: 6px; }
+.more-btn { min-width: 36px; padding: 0 8px; }
+.slip-report { align-self: flex-start; margin-top: 2px; padding: 0; background: none; border: 0; font: 700 11px var(--body); color: var(--ink-2); text-decoration: underline; }
+/* the week's visitors under a corkboard's notes: coats and stamps, no names */
+.cork-visitors { display: flex; flex-direction: column; gap: 6px; }
+.visitor-row { display: flex; flex-wrap: wrap; gap: 14px 12px; padding: 8px 4px 4px; }
+.notes-setting { margin: 4px 0; }
 .stamp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; }
 .stamp-btn { height: 48px; display: flex; align-items: center; justify-content: center; background: var(--cream); border: 2px dashed var(--ink-2); border-radius: 8px; }
 .stamp-btn[aria-pressed="true"] { border: 3px solid var(--ink); background: #fff3c4; }

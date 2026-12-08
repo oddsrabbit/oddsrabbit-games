@@ -57,3 +57,16 @@ test('a journal too big for its room loses its oldest entries and signatures, in
   assert.equal(fitJournal(small, 4_000), small, 'one that fits is left alone');
   assert.ok(fitJournal(j, 0).entries.length === 0, 'no room at all: no entries');
 });
+
+test('a typed note that lands after the visit was signed marks the entry typed', () => {
+  const entry = { visitUuid: 'v1', atMs: 1, from: 'mika', rabbit: 'Bun', care: 'snack' };
+  const j0 = signGuestbook(emptyJournal(), [entry]);
+  assert.equal(j0.guestbook![0]!.typed, undefined);
+  assert.equal(signGuestbook(j0, [entry]), j0, 'nothing new: the same journal');
+  const j1 = signGuestbook(j0, [{ ...entry, typed: true }]);
+  assert.equal(j1.guestbook![0]!.typed, true);
+  assert.equal(j1.guestbook!.length, 1);
+  assert.equal(signGuestbook(j1, [entry]), j1, 'an inbox without the note (deleted) leaves the mark: the lookup hides it');
+  const merged = mergeJournal(j0, j1);
+  assert.equal(merged.guestbook![0]!.typed, true, 'another device that saw the note passes the mark on');
+});

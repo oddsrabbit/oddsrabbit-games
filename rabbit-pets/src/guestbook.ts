@@ -2,19 +2,24 @@
 // she pins to her corkboard, and the book's cover. Pure; tested in
 // guestbook.test.ts.
 //
-// A note is never a visitor's own words: the platform only carries a short
-// kind ([a-z0-9-], 32 at most), and words picked from lists need no
-// moderation. Notes are built from three lists (an opener, what it's about,
-// and what they say about it), so they can still be about her burrow in
-// particular: "Wow, your fireplace is so cozy!". It rides on the visit's kind
-// after the care, as `n` and four base-36 digits, then the stamp as `s` and
-// two: `snack-n1e34-s0b`. The six fixed notes from before are still read.
+// Notes are typed now (docs/proposals/visit-notes.md): the visitor's own
+// words, written with `visits.writeNote` after the visit and kept on the
+// server, which moderates them. The text is never copied into her save or
+// her snapshot: a guest-book entry only marks that there is one (`typed`),
+// and a pinned one travels in the snapshot as its visit's uuid (`v`).
 //
-// Every list here is append-only: a visit names its words by their place in
-// them, so reordering or removing one would change notes already sent.
+// Before that, a note was words picked from three lists (an opener, what
+// it's about, and what they say about it), riding on the visit's kind as `n`
+// and four base-36 digits, then the stamp as `s` and two:
+// `snack-n1e34-s0b`. Those notes, and the six fixed ones from before the
+// lists, still read, so the lists are frozen history: no longer offered, and
+// never reordered (a visit names its words by their place).
 
 import { byId } from './decor';
 import { COATS, type Coat, type PetState } from './sim';
+
+/** Longest typed note, in characters (the server's VISIT_NOTE_MAX_CHARS). */
+export const NOTE_MAX = 100;
 
 /** The fixed notes from before the phrase builder: still read, no longer offered. */
 export const GUEST_NOTES = {
@@ -27,7 +32,7 @@ export const GUEST_NOTES = {
 } as const;
 export type GuestNote = keyof typeof GUEST_NOTES;
 
-/** `{name}` is the host's rabbit. The first is no opener at all. */
+/** `{name}` is the host's rabbit. The first is no opener at all. Read-only history, like the rest of the word lists. */
 export const OPENERS = ['', 'Wow,', 'Aww,', 'Hi!', 'Oh my,', 'Honestly,', 'Hooray!', 'Psst,', 'Ooh,', 'Dear {name},'] as const;
 
 /**
@@ -91,21 +96,6 @@ export function noteText(code: string, name: string): string {
   return [opener, subject, PRAISE[ph.p]].filter(Boolean).join(' ');
 }
 
-/**
- * The subjects to offer about a friend's place: the general ones that fit
- * (their garden only if they share it, and so on), then each piece of
- * theirs this version knows, once.
- */
-export function subjectsFor(d: { items: { id: string }[]; garden?: { meadow: unknown[] | null; yard: Record<string, number> } }): number[] {
-  const general = ['your burrow', '{name}', 'your decor', 'this place', 'visiting you', 'your style', 'your window', 'your wallpaper', 'your floor'];
-  if (d.garden) general.push('your garden');
-  if (d.garden?.meadow) general.push('your meadow');
-  if (d.garden && Object.keys(d.garden.yard).length) general.push('your yard');
-  const idx = (s: string) => (SUBJECTS as readonly string[]).indexOf(s);
-  const pieces = [...new Set(d.items.map((i) => `#${i.id}`))].map(idx).filter((i) => i >= 0);
-  return [...general.map(idx).sort((a, b) => a - b), ...pieces];
-}
-
 // ---------------------------------------------------------------- stamps
 //
 // Every signature carries a stamp, picked by the visitor from what they've
@@ -119,6 +109,12 @@ export const STAMPS = [
   'gingerbread', 'holly', 'quill', 'rowan', 'thimble', 'lilypad', 'dewdrop', 'hazelnut', 'moonstone', 'goldleaf',
 ] as const;
 const FREE_STAMPS = 5;
+
+/**
+ * The sprite a stamp is drawn with: its own id, except the clover, a plant
+ * sticker whose old sprite id (`clover`) is the money's icon now (a carrot).
+ */
+export const stampArt = (id: string): string => (id === 'clover' ? 'cloverleaf' : id);
 
 export function stampCode(id: string): string | null {
   const i = (STAMPS as readonly string[]).indexOf(id);
@@ -164,15 +160,68 @@ export function togglePin(pinned: string[] | undefined, visitUuid: string): stri
   return [...now, visitUuid].slice(-MAX_PINS);
 }
 
-/** A pinned note as friends see it in her snapshot: whose rabbit, the note, the stamp and their coat. */
-export interface PinShow { r: string; n: string; s?: string; c?: Coat }
+/**
+ * A pinned note as friends see it in her snapshot: whose rabbit, the stamp
+ * and their coat, and either an old picked note (`n`, its code) or a typed
+ * one (`v`, its visit's uuid: the words load from the server).
+ */
+export type PinShow = { r: string; s?: string; c?: Coat } & ({ n: string; v?: never } | { v: string; n?: never });
 
-/** Friends' pins, checked: notes we can read, names cut short, unknown stamps and coats dropped. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Friends' pins, checked: notes we can read or typed ones, names cut short, unknown stamps and coats dropped. */
 export function readPins(raw: unknown): PinShow[] {
-  return (Array.isArray(raw) ? raw : []).slice(0, MAX_PINS).flatMap((x: unknown) => {
+  return (Array.isArray(raw) ? raw : []).slice(0, MAX_PINS).flatMap((x: unknown): PinShow[] => {
     const p = x as Record<string, unknown> | null;
-    if (!p || typeof p.r !== 'string' || !p.r || !isNote(p.n)) return [];
-    return [{ r: p.r.slice(0, 16), n: p.n, ...(isStamp(p.s) ? { s: p.s } : {}), ...((COATS as readonly unknown[]).includes(p.c) ? { c: p.c as Coat } : {}) }];
+    if (!p || typeof p.r !== 'string' || !p.r) return [];
+    const which = isNote(p.n) ? { n: p.n } : typeof p.v === 'string' && UUID.test(p.v) ? { v: p.v.toLowerCase() } : null;
+    if (!which) return [];
+    return [{ r: p.r.slice(0, 16), ...which, ...(isStamp(p.s) ? { s: p.s } : {}), ...((COATS as readonly unknown[]).includes(p.c) ? { c: p.c as Coat } : {}) }];
+  });
+}
+
+/**
+ * Pinning or unpinning, worked out before asking the server: the new order,
+ * and the pin that comes down to make room (its uuid), if one does.
+ */
+export function pinPlan(pinned: string[] | undefined, visitUuid: string): { next: string[]; evicted: string | null } {
+  const before = pinned ?? [];
+  const next = togglePin(before, visitUuid);
+  const evicted = next.includes(visitUuid) ? (before.find((u) => !next.includes(u)) ?? null) : null;
+  return { next, evicted };
+}
+
+// ---------------------------------------------------------------- the week's visitors
+
+/** How many of the week's visitors her corkboard shows, as coats and stamps: never names or words. */
+export const MAX_VISITORS = 8;
+
+/** One of the week's visitors on her corkboard: the stamp they signed with and their coat. */
+export interface VisitorShow { s?: string; c?: Coat }
+
+/**
+ * The week's visitors for her snapshot: one per visitor (their latest
+ * signature), newest first, at most MAX_VISITORS. `book` is newest first.
+ */
+export function visitorsToShow(book: { atMs: number; from: string; stamp?: string; look?: { coat?: string } }[], nowMs: number): VisitorShow[] {
+  const seen = new Set<string>();
+  const out: VisitorShow[] = [];
+  for (const g of book) {
+    if (nowMs - g.atMs > 7 * 86_400_000 || g.atMs > nowMs + 60_000 || seen.has(g.from)) continue;
+    seen.add(g.from);
+    const c = (COATS as readonly unknown[]).includes(g.look?.coat) ? (g.look!.coat as Coat) : undefined;
+    out.push({ ...(g.stamp && isStamp(g.stamp) ? { s: g.stamp } : {}), ...(c ? { c } : {}) });
+    if (out.length >= MAX_VISITORS) break;
+  }
+  return out;
+}
+
+/** A friend's visitors strip, checked: known stamps and coats only. */
+export function readVisitors(raw: unknown): VisitorShow[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, MAX_VISITORS).flatMap((x: unknown) => {
+    const g = x as Record<string, unknown> | null;
+    if (!g || typeof g !== 'object') return [];
+    return [{ ...(isStamp(g.s) ? { s: g.s } : {}), ...((COATS as readonly unknown[]).includes(g.c) ? { c: g.c as Coat } : {}) }];
   });
 }
 
@@ -180,10 +229,10 @@ export function readPins(raw: unknown): PinShow[] {
 
 export interface Cover { id: string; name: string; price: number; art: string }
 
-/** Covers for her guest book (and the corkboard's card): bought once with clover, swapped freely. */
+/** Covers for her guest book (and the corkboard's card): bought once with carrots, swapped freely. */
 export const COVERS: Cover[] = [
   { id: 'classic', name: 'Classic', price: 0, art: 'book' },
-  { id: 'meadow', name: 'Meadow', price: 300, art: 'clover' },
+  { id: 'meadow', name: 'Meadow', price: 300, art: 'cloverleaf' },
   { id: 'berry', name: 'Berry', price: 500, art: 'strawberry' },
   { id: 'starry', name: 'Starry night', price: 800, art: 'sparkle' },
   { id: 'autumn', name: 'Autumn leaves', price: 1200, art: 'maple' },

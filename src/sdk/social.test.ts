@@ -81,6 +81,7 @@ const visitRow = {
   from: { uuid: FRIEND, username: 'mika', avatar: null },
   showcase: { name: 'Pip' },
   counts: false,
+  note: null,
 };
 
 // ─── showcase ────────────────────────────────────────────────────────────
@@ -250,6 +251,80 @@ test('seen sends the uuids and resolves only what this call changed', async () =
   assert.deepEqual(await sdk.visits.seen([VISIT]), { seen: [VISIT], seenAt: WHEN });
   assert.deepEqual(t.calls[0], { type: 'visits.seen', payload: { visitUuids: [VISIT] } });
   assert.deepEqual(await sdk.visits.seen([VISIT]), { seen: [], seenAt: WHEN });
+});
+
+// ─── typed visit notes ───────────────────────────────────────────────────
+
+const NOTE = { visitUuid: VISIT, text: 'Saw your new lantern!!', writtenAt: WHEN };
+
+test('inbox rows carry a typed note, and a malformed or missing one reads as none', async () => {
+  const { counts: _c, note: _n, ...old } = visitRow;
+  const { sdk } = setup(() => Promise.resolve([{ ...visitRow, note: NOTE }, { ...visitRow, note: { text: 1 } }, old]));
+  const rows = await sdk.visits.inbox();
+  assert.deepEqual(rows.map((r) => r.note), [NOTE, null, null]);
+});
+
+test('writeNote sends only the visit and text, and rejects with the server message', async () => {
+  const { t, sdk } = setup(() => Promise.resolve(NOTE));
+  const extra = { visitUuid: VISIT, text: NOTE.text, pinnable: true } as { visitUuid: string; text: string };
+  assert.deepEqual(await sdk.visits.writeNote(extra), NOTE);
+  assert.deepEqual(t.calls[0], { type: 'visits.writeNote', payload: { visitUuid: VISIT, text: NOTE.text } });
+
+  const refused = setup(() => Promise.reject({ code: VISIT_ERROR_CODES.noteRefused, message: 'Links can’t go in notes.' }));
+  await assert.rejects(refused.sdk.visits.writeNote({ visitUuid: VISIT, text: 'x.com' }),
+    (e: BridgeError) => e.code === 'visits/note-refused' && e.message === 'Links can’t go in notes.');
+  assert.equal(refused.sdk.capabilities.has('visits.record'), true);
+});
+
+test('canWriteNote is a hint: { ok: false } signed out, unsupported, malformed or failing', async () => {
+  const { t, sdk } = setup(() => Promise.resolve({ ok: false, reason: 'closed' }));
+  assert.deepEqual(await sdk.visits.canWriteNote(FRIEND), { ok: false, reason: 'closed' });
+  assert.deepEqual(t.calls[0], { type: 'visits.canWriteNote', payload: { toUserUuid: FRIEND } });
+  for (const answer of [() => reject('bridge/unknown-action'), () => reject('visits/rate-limited'), () => Promise.resolve({ ok: 'yes' })]) {
+    assert.deepEqual(await setup(answer).sdk.visits.canWriteNote(FRIEND), { ok: false });
+  }
+  const out = setup(() => Promise.resolve({ ok: true }), { user: null, sessionToken: null });
+  assert.deepEqual(await out.sdk.visits.canWriteNote(FRIEND), { ok: false });
+  assert.equal(out.t.calls.length, 0);
+});
+
+test('notes keeps well-formed notes under their own uuid, and rejects on failure', async () => {
+  const OTHER = '55555555-5555-4555-8555-555555555555';
+  const { t, sdk } = setup(() => Promise.resolve({ notes: { [VISIT]: NOTE, [OTHER]: NOTE, bad: { text: '' } } }));
+  assert.deepEqual(await sdk.visits.notes([VISIT, OTHER]), { [VISIT]: NOTE });
+  assert.deepEqual(t.calls[0], { type: 'visits.notes', payload: { visitUuids: [VISIT, OTHER] } });
+  assert.deepEqual(await sdk.visits.notes([]), {});
+  assert.equal(t.calls.length, 1);
+  await assert.rejects(setup(() => reject('visits/failed')).sdk.visits.notes([VISIT]));
+});
+
+test('pins, corkboards, settings, delete and report', async () => {
+  const pinned = { ...NOTE, from: { uuid: FRIEND, username: 'mika' } };
+  const { t, sdk } = setup((type) => Promise.resolve(({
+    'visits.setPinned': { pinned: [VISIT, 7] },
+    'visits.pinnedNotes': { notes: [pinned, { visitUuid: VISIT }] },
+    'visits.noteSettings': { open: false },
+    'visits.setNotesOpen': { open: true },
+    'visits.deleteNote': { deleted: true },
+    'visits.reportNote': { reported: true },
+  } as Record<string, unknown>)[type]));
+  assert.deepEqual(await sdk.visits.setPinned(VISIT, true), [VISIT]);
+  assert.deepEqual(await sdk.visits.pinnedNotes(FRIEND), [pinned]);
+  assert.equal(await sdk.visits.noteSettings(), false);
+  assert.equal(await sdk.visits.setNotesOpen(true), true);
+  assert.equal(await sdk.visits.deleteNote(VISIT), true);
+  assert.equal(await sdk.visits.reportNote(VISIT, 'spam'), true);
+  assert.deepEqual(t.calls.map((c) => c.payload), [
+    { visitUuid: VISIT, pinned: true }, { ownerUuid: FRIEND }, undefined, { open: true }, { visitUuid: VISIT }, { visitUuid: VISIT, reason: 'spam' },
+  ]);
+});
+
+test('note settings reject a malformed answer rather than read it as on', async () => {
+  for (const answer of [{}, { open: 'no' }, null]) {
+    const { sdk } = setup(() => Promise.resolve(answer));
+    await assert.rejects(sdk.visits.noteSettings());
+    await assert.rejects(sdk.visits.setNotesOpen(false));
+  }
 });
 
 test('seen([]) resolves nothing seen without asking the host', async () => {

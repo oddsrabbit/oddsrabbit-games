@@ -5,6 +5,11 @@ Status: **built 2026‑09‑25**, not yet deployed. Game side in `rabbit-pets/` 
 (apps-sdk, both hosts, the WordPress backend) and the game changes in
 `rabbit-pets/`.
 
+**Notes in the visitor's own words** (2026‑12‑06) replaced the picked-word
+notes this doc describes: see
+[`docs/proposals/visit-notes.md`](../../docs/proposals/visit-notes.md).
+Old picked notes still read.
+
 **Decisions already taken** (2026‑09‑25):
 
 - **A visit is noticed.** Today a visit is local to the visitor: the friend
@@ -15,14 +20,14 @@ Status: **built 2026‑09‑25**, not yet deployed. Game side in `rabbit-pets/` 
   is the in-game notice.
 - **A visit carries one small act of care**: pat, snack or brush. It helps
   their rabbit a little. Friends can only help, never harm.
-- **Visiting earns clover on both sides.** A little for the visitor, so
+- **Visiting earns carrots on both sides.** A little for the visitor, so
   there's a reason to go; a little for the host, so being visited is a
   treat. Only a visit with care pays; a look alone pays nothing.
 - **Pushes name the username, never a rabbit.** Rabbit names are typed by
   players, and a push is the one place they would reach someone's lock
   screen unasked. The line comes from the app's manifest, not the game at
   runtime.
-- **Clover numbers live in [`rabbit-pets-economy.md`](./rabbit-pets-economy.md).**
+- **Carrot numbers live in [`rabbit-pets-economy.md`](./rabbit-pets-economy.md).**
   The figures in §2 are the visit rows from there.
 
 ## 1. What the player sees
@@ -38,7 +43,7 @@ Friends tab → Visit. The bottom panel gains three care buttons next to
 | Brush | brush | "Mochi's fur is shiny now." | +15 clean |
 
 Picking one plays the local reaction on the friend's rabbit, records the
-visit, and pays the visitor **+3 clover**. The three buttons then read
+visit, and pays the visitor **+3 carrots**. The three buttons then read
 "Visited today" until the next UTC day, the same as the gift button does.
 Opening a burrow without picking anything is still a free look and records
 nothing.
@@ -59,7 +64,7 @@ nothing.
   hopped home, and Pip hopped in to visit." The "N visiting" chip counts
   who's in now and opens the list of today's visitors: who's here now, who's
   coming by and in how long, and who's hopped home, with what each did.
-- **The payout** lands on open, with one toast: "3 friends visited. +12 clover."
+- **The payout** lands on open, with one toast: "3 friends visited. +12 carrots."
   Each visit adds a journal line the first time per friend ("Clover visited
   for the first time").
 - **How long guests stay.** About **an hour** (`GUESTS.stayMs`) from when
@@ -78,9 +83,9 @@ Starting values, all in `tuning.ts`:
 |---|---|---|
 | Care boost | +15 to one need (was +8 until 2026‑10‑06) | About 5 hours of hunger decay (3/h): enough to help keep her thriving (60+ in food, joy and clean) on a day you can't look in. |
 | Care that counts, per host per local day | first **3** visits | Ten friends can't feed her for you: 3 × 15 = 45, about 15 hours of one need at most. |
-| Visitor clover | +3 per visit with care, for your first 5 visits a day | |
-| Host clover | +4 per visit, for the first 5 a day, only from friends with a verified email (`counts` below) | |
-| Clover from friends, received | the first 5 visits and the first 5 clover gifts a local day | A limit on receiving, not just sending, so spare accounts following you can't farm you. |
+| Visitor carrots | +3 per visit with care, for your first 5 visits a day | |
+| Host carrots | +4 per visit, for the first 5 a day, only from friends with a verified email (`counts` below) | |
+| Carrots from friends, received | the first 5 visits and the first 5 carrot gifts a local day | A limit on receiving, not just sending, so spare accounts following you can't farm you. |
 | Visits sent | 1 per friend per UTC day, 10 a day | Same limits as gifts, in the same kind of policy class. |
 
 These are the visit rows of [`rabbit-pets-economy.md`](./rabbit-pets-economy.md)
@@ -88,13 +93,13 @@ These are the visit rows of [`rabbit-pets-economy.md`](./rabbit-pets-economy.md)
 1.5–1.8×.
 
 Visits beyond the caps still happen: guests still appear and the push still
-goes. Only the boost and the clover stop.
+goes. Only the boost and the carrots stop.
 
 Friends' care does **not** count toward her bond or days visited. Those are between the player and her.
 
 If she's on holiday, visits still record and guests still appear when she's
-back, but care boosts are skipped (her needs are paused anyway). Clover
-still pays.
+back, but care boosts are skipped (her needs are paused anyway). Carrots
+still pay.
 
 ## 3. Platform: `visits.*` (`bridge:social`)
 
@@ -141,7 +146,7 @@ Visit = {
   `not-connected`, `already-visited-today`, `too-many`, `rate-limited`.
   None retire the verb. `inbox` and `sentToday` resolve `[]` when signed
   out or unsupported.
-- **`counts`** says whether this visit may pay the host clover (see the
+- **`counts`** says whether this visit may pay the host carrots (see the
   economy proposal §2.2). The server works it out; the game only reads it.
   `gifts.inbox` rows gain the same field.
 - **Blocks** hide visits both ways, including old ones, as the gifts inbox
@@ -213,7 +218,7 @@ Visit = {
 
 Exit criterion: A visits B on web and taps Snack. B gets a push on the
 phone. B opens the game and sees A's rabbit on the rug. B's food is 8
-higher, B has 4 more clover and A has 3 more (before the clover rate). Opening again pays nothing
+higher, B has 4 more carrots and A has 3 more (before the carrot rate). Opening again pays nothing
 more, and the guest is gone after B's next 05:00.
 
 ## 6. Settled and open

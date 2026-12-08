@@ -438,6 +438,15 @@ function clearDataUrl(gameUrl: string): string | null {
 }
 
 /**
+ * True when this page is inside another page's frame. The playground is only
+ * ever opened in its own tab. Framed, it won't clear a game's own storage:
+ * another site could put it in a frame and trick a click on Reset, and in
+ * browsers that partition storage only by the top-level site, that copy is
+ * the player's.
+ */
+const framed = window.top !== window.self;
+
+/**
  * Loads that address in a hidden frame. It answers Clear-Site-Data, and since
  * the frame sits under this page like the game's does, the browser clears the
  * same copy of the game's storage the game reads here. The game is unloaded
@@ -1031,7 +1040,7 @@ function bind(): void {
   $('receive-visit').addEventListener('click', () => {
     const k = kind();
     if (!k) return;
-    platform.receiveVisit(friend(), k, input('friend-counts').checked);
+    platform.receiveVisit(friend(), k, input('friend-counts').checked, input('friend-note').value);
     toast(`The player's bell: ${visitLine(visitLines(), k, friend().username)}`);
     saveState();
     renderData();
@@ -1044,10 +1053,17 @@ function bind(): void {
     renderData();
   });
   $('reset').addEventListener('click', () => {
-    const clearUrl = clearDataUrl(config.gameUrl);
+    // This page and oddsrabbit.com are one site, so the game's storage here is
+    // the same copy it uses when this browser plays it on OddsRabbit. A link
+    // can open this page on any game (?gameUrl=), so the dialog names the
+    // game's address and says so.
+    const buildClearUrl = clearDataUrl(config.gameUrl);
+    const clearUrl = framed ? null : buildClearUrl;
     const ownStorage = clearUrl
-      ? 'So is anything the game saved in the browser itself, without the SDK (localStorage, IndexedDB).'
-      : "A game served from your own machine keeps what it saves in the browser itself: clear that in your browser's developer tools.";
+      ? `Anything ${new URL(clearUrl).host} saved in this browser without the SDK (localStorage, IndexedDB) is cleared too, including saves from playing it on OddsRabbit in this browser. Nothing is removed for other players.`
+      : buildClearUrl
+        ? 'This page is inside another page, so anything the game saved in the browser itself is kept. Open the playground in its own tab to clear that too.'
+        : "A game served from your own machine keeps what it saves in the browser itself: clear that in your browser's developer tools.";
     openDialog('Reset all test data?', [
       el('p', { text: `Saves, scores, reminders, gifts, visits, submissions, clover and purchases for "${config.slug}" are removed.` }),
       el('p', { text: ownStorage }),

@@ -8,10 +8,12 @@ export interface JournalEntry { atMs: number; text: string; art?: string; first?
 /**
  * A visit, kept in her guest book: who came (name and rabbit), when, what
  * they did (the visit's care kind), the note they left and the stamp they
- * signed with, if any, and how their rabbit looked, for its picture.
+ * signed with, if any, and how their rabbit looked, for its picture. `note`
+ * is an old picked note's code; `typed` marks a typed note, whose words stay
+ * on the server (`visits.notes`) and are never kept here.
  */
 export interface GuestEntry {
-  visitUuid: string; atMs: number; from: string; rabbit: string; care: string; note?: string; stamp?: string;
+  visitUuid: string; atMs: number; from: string; rabbit: string; care: string; note?: string; typed?: true; stamp?: string;
   look?: { coat: string; ears?: string; head?: string | null; neck?: string | null };
 }
 /** `pinned`: signatures on her corkboard (guestbook.ts MAX_PINS), by visit. */
@@ -21,16 +23,22 @@ export const JOURNAL_MAX = 200;
 export const GUESTBOOK_MAX = 60;
 
 /**
- * Sign the guest book: new visits only, newest first, the last GUESTBOOK_MAX
- * (and any pinned ones older than that, so a pin never goes missing).
- * Returns the same journal if nothing's new.
+ * Sign the guest book: new visits, newest first, the last GUESTBOOK_MAX
+ * (and any pinned ones older than that, so a pin never goes missing). A
+ * visit already signed is marked `typed` when it now has a typed note: the
+ * note is written after the visit, so it can land after the visit was
+ * signed. Returns the same journal if nothing changed.
  */
 export function signGuestbook(j: Journal, visits: GuestEntry[]): Journal {
-  const have = new Set((j.guestbook ?? []).map((g) => g.visitUuid));
+  const book = j.guestbook ?? [];
+  const have = new Set(book.map((g) => g.visitUuid));
   const fresh = visits.filter((v) => !have.has(v.visitUuid));
-  if (!fresh.length) return j;
+  const nowTyped = new Set(visits.filter((v) => v.typed && have.has(v.visitUuid)).map((v) => v.visitUuid));
+  const upgrade = book.some((g) => !g.typed && nowTyped.has(g.visitUuid));
+  if (!fresh.length && !upgrade) return j;
   const pinned = new Set(j.pinned ?? []);
-  const all = [...fresh, ...(j.guestbook ?? [])].sort((a, b) => b.atMs - a.atMs);
+  const old = upgrade ? book.map((g) => (!g.typed && nowTyped.has(g.visitUuid) ? { ...g, typed: true as const } : g)) : book;
+  const all = [...fresh, ...old].sort((a, b) => b.atMs - a.atMs);
   return { ...j, guestbook: all.filter((g, i) => i < GUESTBOOK_MAX || pinned.has(g.visitUuid)) };
 }
 

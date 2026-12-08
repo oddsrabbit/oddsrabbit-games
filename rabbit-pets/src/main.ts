@@ -2,7 +2,7 @@
 // while the game is closed; each visit replays the time away (sim.ts) and
 // shows what happened. See docs/rabbit-pets.md.
 
-import type { OddsRabbitGlobal } from '@oddsrabbit/apps-sdk';
+import type { OddsRabbitGlobal, WalletItems } from '@oddsrabbit/apps-sdk';
 import { drawItem, drawPlot, type ItemArt } from './art/items';
 import { blank, toSprite, type PixelGrid, type Sprite } from './art/pixels';
 import { drawPadlock } from './art/garden';
@@ -40,8 +40,8 @@ import {
 } from './social';
 import { carriedGifts, guestsHere, guestTurns, type GuestTurn } from './guests';
 import {
-  buyCover, coverById, coverOf, COVERS, isNote, MAX_PINS, OPENERS, phraseCode, phraseOf, PRAISE, readKind, stampsFor, subjectsFor,
-  subjectText, togglePin, useCover, type Phrase, type PinShow,
+  buyCover, coverById, coverOf, COVERS, isNote, MAX_PINS, NOTE_MAX, pinPlan, readKind, stampArt, stampsFor, useCover, visitorsToShow,
+  type PinShow, type VisitorShow,
 } from './guestbook';
 import { deviceTimeZone } from './localtime';
 import { desiredReminders, reconcile, REMINDER_KINDS } from './reminders';
@@ -53,8 +53,10 @@ import {
   FOOD_IDS, rewindFuture, spendClover, timer, visit, earsOf, EARS, type Action, type FoodId, type Coat, type Ears, type Mood, type NeedKey, type PetEvent, type PetState,
 } from './sim';
 import { defaultSettings, deleteGame, KEYS, loadBurrow, loadJournal, loadPet, loadSettings, savedBytes, Saver, STORAGE_TOTAL_BYTES, type Loaded, type Settings } from './store';
-import { THRIVING, BOND_DAILY_CAP, BOND_LEVEL_CLOVER, CARE, CLOVER, DAY_ROLLOVER_HOUR, SPROUT_CLOVER, SUPPORTER_BONUS, RATE, FORAGE, FRIEND_CLOVER, HOUR_MS, MEADOW, RAFFLE, SOIL, STREAK_MILESTONES, FRIEND_MILESTONES } from './tuning';
+import { THRIVING, BOND_DAILY_CAP, BOND_LEVEL_CLOVER, CARE, CLOVER, DAY_ROLLOVER_HOUR, FOODS, SPROUT_CLOVER, SUPPORTER_BONUS, RATE, FORAGE, FRIEND_CLOVER, HOUR_MS, MEADOW, RAFFLE, SOIL, STREAK_MILESTONES, FRIEND_MILESTONES } from './tuning';
 import { dayKey, localParts } from './localtime';
+import { carrots, markRenameNote, owesRenameNote, RENAME_NOTE } from './carrots';
+import { dropWarp, finishWarp, newWarpKey, startWarp, warpCarrots, warpOf, WARP_ITEM, WARP_REFUSED } from './warp';
 import { activeEvents, daysLeft, limitedAvailable, seasonOf, weatherName, weatherOf, WEATHER_NAME, type Season, type SeasonalEvent, type Weather } from './world';
 
 declare global {
@@ -312,8 +314,8 @@ function saveSettings(): void {
 /** Toast one-off payouts (a bond level, a streak milestone) and keep them in the journal. */
 function payLumps(lumps: Lump[] | undefined): void {
   for (const l of lumps ?? []) {
-    window.setTimeout(() => toast(`${l.what}! +${l.clover} clover.`, () => play('gift')), 900);
-    note(`${l.what}. +${l.clover} clover.`, 'clover');
+    window.setTimeout(() => toast(`${l.what}! +${carrots(l.clover)}.`, () => play('gift')), 900);
+    note(`${l.what}. +${carrots(l.clover)}.`, 'clover');
   }
 }
 
@@ -378,7 +380,7 @@ function claimStep(): void {
   // the next step, if it's for another day: say what it pays, so tomorrow has a reason
   const next = STARTER_STEPS.find((x) => x.step === d.step + 1);
   const wait = next ? daysUntil(pet, next) : 0;
-  toast(`+${d.clover} clover${d.patch ? ' and a clover patch for the yard' : ''}!${wait ? ` Step ${next!.step} opens ${whenOpens(wait)}: +${next!.clover} clover.` : ''}`);
+  toast(`+${carrots(d.clover)}${d.patch ? ' and a carrot patch for the yard' : ''}!${wait ? ` Step ${next!.step} opens ${whenOpens(wait)}: +${carrots(next!.clover)}.` : ''}`);
   note(`Getting started: step ${d.step} done.`, 'clover', `starter:${d.step}`);
   // the goals after it open now: ones already done wait quietly to be claimed
   if (starterDone(pet)) {
@@ -396,7 +398,7 @@ function claimLater(id: LaterGoalId): void {
   laterWereReady = goalsReady(pet).length;
   savePet();
   play('gift');
-  toast(`+${r.clover} clover!`);
+  toast(`+${carrots(r.clover)}!`);
   const text = LATER_GOALS.find((g) => g.id === id)!.text;
   note(`Goal done: ${text.charAt(0).toLowerCase()}${text.slice(1)}.`, 'clover', `goal:${id}`);
   render();
@@ -583,7 +585,7 @@ function renderAdopt(): void {
     return b;
   });
   earLabel.textContent = `Ears: ${earsName(ears)}`;
-  // Not "Clover": that's the money, and "Clover found a marble! +2 clover" reads badly.
+  // Not "Carrot": that's the money, and "Carrot found a marble! +2 carrots" reads badly (nor "Clover", the platform's).
   const suggest = (not?: string) => { const pick = RABBIT_NAMES.filter((x) => x !== not); return pick[Math.floor(Math.random() * pick.length)]!; };
   const nameInput = h('input', { id: 'rabbit-name', type: 'text', value: suggest(), maxlength: 16, autocomplete: 'off' });
   const another = button('Another', 'btn small', () => { nameInput.value = suggest(nameInput.value); nameInput.focus(); });
@@ -696,6 +698,9 @@ function startGame(returning: boolean): void {
   starterWasReady = starterReady(pet);
   laterWereReady = goalsReady(pet).length;
   catchUp(returning);
+  tellRename();
+  // a warp bought on a spend that never answered: finish it now
+  void refreshWallet().then(() => settlePendingWarp());
   // the lantern to hang: the header's Arrange gives a little bounce, once a visit, to show where arranging is
   if (!starterDone(pet) && starterStep(pet) === 1 && !goalDone(pet, 'lantern')) {
     window.setTimeout(() => {
@@ -870,7 +875,7 @@ function buildBurrowScreen(): void {
     if (zone) { tapHer(zone); return; }
     // the wishing well: she makes a wish (just for the moment; nothing is paid)
     const piece = scene.hitTest(here(), x, y);
-    if (piece?.id === 'corkboard') { play('flip'); openOwnCorkboard(); return; }
+    if (piece?.id === 'corkboard') { play('flip'); void openOwnCorkboard(); return; }
     if (piece?.id === 'wishingwell' && !isOut(pet, now())) {
       scene.burst('sparkle', 3, performance.now(), { x: piece.x, y: piece.y - 20 });
       play('find');
@@ -1162,6 +1167,7 @@ function goTab(t: Tab, opts: { arrange?: string | true } = {}): void {
   if (t === 'shop' && !arrange) {
     shopSig = '';
     renderShop();
+    void refreshWallet();
   }
   if (t === 'garden') {
     gardenScene?.jumpTo(area);
@@ -1326,13 +1332,13 @@ function tick(): void {
       if (e.kind === 'treatBaked') { toast('Your treat is ready.', () => play('ding')); scene?.burst('treat', 3, performance.now()); }
       if (e.kind === 'found') {
         const c = COLLECTIBLES.find((x) => x.id === e.item);
-        if (c) toast(`${pet.name} found ${article(c.name)}!${gained > 0 ? ` +${gained} clover` : ''}`, () => play('find'));
+        if (c) toast(`${pet.name} found ${article(c.name)}!${gained > 0 ? ` +${carrots(gained)}` : ''}`, () => play('find'));
       }
       if (e.kind === 'forageDone') toast(`${pet.name} is home with ${lootText(e.loot, e.clover)}.`, () => play('gift'));
       if (e.kind === 'critter') {
         const c = critterById(e.critter);
         const k = e.keepsake ? COLLECTIBLES.find((x) => x.id === e.keepsake) : undefined;
-        if (c) toast(`${article(c.name).replace(/^a/, 'A')} dropped by! +${e.clover} clover${k ? `, and ${article(k.name)}` : ''}.`, () => play('find'));
+        if (c) toast(`${article(c.name).replace(/^a/, 'A')} dropped by! +${carrots(e.clover)}${k ? `, and ${article(k.name)}` : ''}.`, () => play('find'));
       }
     }
     recordFinds(events);
@@ -1626,7 +1632,7 @@ function render(): void {
       ui.goal.replaceChildren(h('span', { class: 'goal-text', text }), h('span', { class: 'goal-num', text: `${Math.min(pet.clover, target.price)} / ${target.price}` }),
         h('span', { class: 'bar' }, h('span', { style: `width:${pct}%` })));
       ui.goal.classList.toggle('ready', ready);
-      ui.goal.setAttribute('aria-label', `${text}. ${pet.clover} of ${target.price} clover.`);
+      ui.goal.setAttribute('aria-label', `${text}. ${pet.clover.toLocaleString()} of ${carrots(target.price)}.`);
     }
   }
   for (const k of ['hunger', 'happy', 'energy', 'clean'] as const) {
@@ -1808,7 +1814,7 @@ function render(): void {
     }
     if (inYard >= 1) {
       // collected in the yard itself; this just says it's there and walks you over
-      const chip = h('button', { class: 'tchip ready', type: 'button', 'aria-label': `${inYard} clover waiting in the yard. Go to the yard` }, img(itemSprite('clover'), 2), ...chipText(`${inYard} in the yard`, shortCount(inYard)));
+      const chip = h('button', { class: 'tchip ready', type: 'button', 'aria-label': `${carrots(inYard)} waiting in the yard. Go to the yard` }, img(itemSprite('clover'), 2), ...chipText(`${inYard} in the yard`, shortCount(inYard)));
       chip.addEventListener('click', () => { goTab('garden'); goArea('yard'); });
       chips.push(chip);
     }
@@ -1852,15 +1858,15 @@ function render(): void {
       const card = h('button', {
         class: `event-card starter-card-btn${ready ? ' claim' : ''}${wait ? ' waiting' : ''}`, type: 'button',
         'aria-label': ready
-          ? `Getting started: step ${step} done. Claim ${clover} clover`
-          : wait ? `Getting started: step ${step} opens ${whenOpens(wait)}, for ${clover} clover`
-            : `Getting started, step ${step} of ${STARTER_STEPS.length}: ${done} of ${all} done, for ${clover} clover`,
+          ? `Getting started: step ${step} done. Claim ${carrots(clover)}`
+          : wait ? `Getting started: step ${step} opens ${whenOpens(wait)}, for ${carrots(clover)}`
+            : `Getting started, step ${step} of ${STARTER_STEPS.length}: ${done} of ${all} done, for ${carrots(clover)}`,
       },
       img(itemSprite(ready ? 'clover' : wait ? 'moon' : 'star'), 2),
       h('span', { class: 'event-card-text' },
         h('span', { class: 'event-card-name', text: ready ? `Step ${step} done!` : wait ? `Step ${step} opens ${whenOpens(wait)}` : 'Getting started' }),
         ready
-          ? h('span', { class: 'event-card-sub', text: `Claim +${clover} clover` })
+          ? h('span', { class: 'event-card-sub', text: `Claim +${carrots(clover)}` })
           : h('span', { class: 'event-card-sub' }, wait ? 'Worth ' : `${done}/${all} done · `, h('span', { class: 'prize' }, img(itemSprite('clover'), 1), String(clover)))),
       !ready && !wait ? h('span', { class: 'card-mini', text: `${done}/${all}` }) : null);
       card.addEventListener('click', () => openStarter());
@@ -1873,13 +1879,13 @@ function render(): void {
       const [have, need] = next.progress(pet);
       const card = h('button', {
         class: `event-card starter-card-btn${ready ? ' claim' : ''}`, type: 'button',
-        'aria-label': ready ? `${laterReady.length === 1 ? 'A goal is' : `${laterReady.length} goals are`} done. Claim ${sum} clover` : `Next goal: ${next.text}, ${have} of ${need}, for ${next.clover} clover`,
+        'aria-label': ready ? `${laterReady.length === 1 ? 'A goal is' : `${laterReady.length} goals are`} done. Claim ${carrots(sum)}` : `Next goal: ${next.text}, ${have} of ${need}, for ${carrots(next.clover)}`,
       },
       img(itemSprite(ready ? 'clover' : 'star'), 2),
       h('span', { class: 'event-card-text' },
         h('span', { class: 'event-card-name', text: ready ? (laterReady.length === 1 ? 'Goal done!' : `${laterReady.length} goals done!`) : 'Next goal' }),
         ready
-          ? h('span', { class: 'event-card-sub', text: `Claim +${sum} clover` })
+          ? h('span', { class: 'event-card-sub', text: `Claim +${carrots(sum)}` })
           : h('span', { class: 'event-card-sub' }, need > 1 ? `${Math.min(have, need)}/${need} · ` : '', h('span', { class: 'prize' }, img(itemSprite('clover'), 1), String(next.clover)))),
       // under the icon: 3/5, or for a big count (clover to earn) how far along
       !ready && need > 1 ? h('span', { class: 'card-mini', text: need > 99 ? `${Math.floor((Math.min(have, need) / need) * 100)}%` : `${Math.min(have, need)}/${need}` }) : null);
@@ -1944,7 +1950,7 @@ const REFUSAL: Record<string, string> = {
   notTired: "She isn't tired yet. Play with her a while and she'll want a nap.",
   notNapping: "She isn't napping.",
   noTreats: 'No treats in the pantry. Bake one first.',
-  broke: 'Not enough clover for that.',
+  broke: 'Not enough carrots for that.',
   busy: 'Something is already baking.',
   claimed: "You've opened today's gift.",
   noToy: "She doesn't have that toy yet.",
@@ -1967,12 +1973,12 @@ function doAction(a: Action, opts: { food?: FoodId; toy?: string; hours?: number
   tick();
   const bondBefore = bondLevel(pet.bond).level;
   const r = act(pet, a, now(), tz, opts);
-  if (!r.ok) { play('nope'); toast(REFUSAL[r.reason] ?? 'Not right now.'); return; }
+  if (!r.ok) { play('nope'); toast(a === 'feed' && r.reason === 'broke' ? cantAfford(opts.food ?? 'carrot') : REFUSAL[r.reason] ?? 'Not right now.'); return; }
   pet = r.state;
   savePet();
   const bondAfter = bondLevel(pet.bond).level;
   if (bondAfter > bondBefore) note(`Your bond grew to level ${bondAfter}.`, 'heart', `bond:${bondAfter}`);
-  const reward = r.clover > 0 ? ` +${r.clover} clover` : '';
+  const reward = r.clover > 0 ? ` +${carrots(r.clover)}` : '';
   if (a !== 'gift' && a !== 'nap' && a !== 'wake' && a !== 'bake' && a !== 'forage' && a !== 'recall') play(a === 'pet' && opts.how === 'boop' && !isAsleep(pet, now()) ? 'boop' : a);
   if (a === 'feed' || a === 'pet' || a === 'play' || a === 'clean') careClover(r.clover, r.bond);
   payLumps(r.lumps);
@@ -2045,7 +2051,7 @@ function doAction(a: Action, opts: { food?: FoodId; toy?: string; hours?: number
       const streak = pet.gift.streak;
       const next = Object.keys(STREAK_MILESTONES).map(Number).find((d) => d > streak);
       const toward = next ? ` ${next - streak} more ${next - streak === 1 ? 'day' : 'days'} to the ${next}-day bonus.` : '';
-      toast(`${pet.name} found you a gift: +${r.clover} clover! ${streak}-day streak.${toward}`);
+      toast(`${pet.name} found you a gift: +${carrots(r.clover)}! ${streak}-day streak.${toward}`);
       haptic('success');
       break;
     }
@@ -2054,10 +2060,10 @@ function doAction(a: Action, opts: { food?: FoodId; toy?: string; hours?: number
   render();
 }
 
-/** What's in her basket, in words: "18 clover, 2 strawberries and a pine cone". */
+/** What's in her basket, in words: "18 carrots, 2 strawberries and a pine cone". */
 function lootText(l: Loot, clover: number): string {
   const parts: string[] = [];
-  if (clover) parts.push(`${clover} clover`);
+  if (clover) parts.push(carrots(clover));
   if (l.berries) parts.push(l.berries === 1 ? 'a strawberry' : `${l.berries} strawberries`);
   if (l.golden) parts.push(l.golden === 1 ? 'a golden carrot' : `${l.golden} golden carrots`);
   for (const id of l.finds) { const c = COLLECTIBLES.find((x) => x.id === id); if (c) parts.push(article(c.name)); }
@@ -2072,8 +2078,8 @@ function sleepLeft(): number {
 }
 
 /**
- * Show what a care action paid: a "+2" rising off the clover chip and a
- * clover among her hearts. Care pays clover only BOND_DAILY_CAP times a day;
+ * Show what a care action paid: a "+2" rising off the carrot count and a
+ * carrot among her hearts. Care pays clover only BOND_DAILY_CAP times a day;
  * the action that uses up the last one says so, once.
  */
 function careClover(clover: number, bond: number): void {
@@ -2090,7 +2096,7 @@ function careClover(clover: number, bond: number): void {
     scene?.burst('clover', 1, performance.now() + 250);
   }
   if (bond > 0 && pet.bondToday >= BOND_DAILY_CAP) {
-    window.setTimeout(() => toast("That's all the clover from care today. She still loves the attention."), 700);
+    window.setTimeout(() => toast("That's all the carrots from care today. She still loves the attention."), 700);
   }
 }
 
@@ -2156,26 +2162,27 @@ function foodTray(): HTMLElement {
   const foods = FOOD_IDS.filter((id) => id !== 'golden' || golden > 0);
   const buttons = foods.map((id) => {
     const info = FOOD_INFO[id];
-    const paysClover = id === 'strawberry' && berries === 0;
-    const available = id === 'treat' ? pet.treats > 0 : id === 'golden' ? golden > 0 : paysClover ? pet.clover >= 3 : true;
+    // what it costs from her carrots: a carrot, and a strawberry when none are grown (FOODS)
+    const price = id === 'strawberry' && berries > 0 ? 0 : FOODS[id].clover;
+    const available = id === 'treat' ? pet.treats > 0 : id === 'golden' ? golden > 0 : pet.clover >= price;
     const cost = id === 'treat' ? (pet.treats > 0 ? `${pet.treats} left` : 'Bake first')
       : id === 'golden' ? `${golden} grown`
-        : id === 'strawberry' ? (berries ? `${berries} grown` : '3') : 'Free';
+        : id === 'strawberry' && berries ? `${berries} grown` : price ? String(price) : 'Free';
     const s = itemSprite(info.art);
     const b = h('button', {
       class: 'act food-act', type: 'button',
-      'aria-label': `${info.name}. ${info.blurb.replace(/·/g, ',')}. ${paysClover ? '3 clover' : cost}.`,
+      'aria-label': `${info.name}. ${info.blurb.replace(/·/g, ',')}. ${price ? carrots(price) : cost}.`,
     },
     img(s, Math.max(1, Math.floor(30 / Math.max(s.w, s.h)))),
     h('span', { class: 'nm', text: info.short }),
-    h('span', { class: 'cost' }, paysClover ? img(itemSprite('clover'), 1) : null, cost));
+    h('span', { class: 'cost' }, price ? img(itemSprite('clover'), 1) : null, cost));
     b.addEventListener('click', () => {
       if (b.dataset.dragged) { delete b.dataset.dragged; return; }
       closeTray(); doAction('feed', { food: id });
     });
     if (!cantEat && available) b.addEventListener('pointerdown', (e) => holdOutFood(e, b, id));
     if (cantEat) setOff(b, cantEat);
-    else if (!available) setOff(b, id === 'treat' ? REFUSAL.noTreats! : `Strawberries cost 3 clover, or grow them in the garden.`);
+    else if (!available) setOff(b, id === 'treat' ? REFUSAL.noTreats! : cantAfford(id));
     return b;
   });
   const bake = h('button', { class: 'btn bake-btn', type: 'button' }, img(itemSprite('treat'), 2), h('span', { class: 'lbl' }), h('span', { class: 'meta' }));
@@ -2187,6 +2194,12 @@ function foodTray(): HTMLElement {
     h('div', { class: 'food-row', style: `grid-template-columns:repeat(${buttons.length},minmax(0,1fr))` }, ...buttons),
     h('p', { class: 'food-hint', text: hint }),
     bake);
+}
+
+/** A food she can't have for want of carrots: what it costs, and what she can have instead (greens are always free). */
+function cantAfford(id: FoodId): string {
+  return id === 'strawberry' ? `Strawberries cost ${carrots(FOODS.strawberry.clover)}, or grow them in the garden.`
+    : `A carrot costs ${carrots(FOODS.carrot.clover)}, and you have none to spare. Dandelion greens are free.`;
 }
 
 /**
@@ -2303,19 +2316,19 @@ function showAway(gap: number, events: PetEvent[], newDay: boolean, backFromHoli
   const trips = events.filter((e): e is Extract<PetEvent, { kind: 'forageDone' }> => e.kind === 'forageDone');
   const tripClover = trips.reduce((sum, e) => sum + e.clover, 0);
   for (const e of trips) items.push(['basket', `Came home from foraging with ${lootText(e.loot, e.clover)}.`]);
-  if (cloverFound - visitClover - tripClover > 0) items.push(['clover', `+${cloverFound - visitClover - tripClover} clover from her finds.`]);
+  if (cloverFound - visitClover - tripClover > 0) items.push(['clover', `+${carrots(cloverFound - visitClover - tripClover)} from her finds.`]);
   const who = [...new Set(visits.map((e) => e.critter))].map((id) => critterById(id)).filter((c) => !!c);
   if (who.length) {
     const names = who.map((c) => article(c!.name));
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]!;
-    items.push([who[0]!.id as ItemArt, `${list.replace(/^a/, 'A')} dropped by, leaving ${visitClover} clover.`]);
+    items.push([who[0]!.id as ItemArt, `${list.replace(/^a/, 'A')} dropped by, leaving ${carrots(visitClover)}.`]);
     for (const e of visits.filter((v) => v.keepsake)) {
       const k = COLLECTIBLES.find((x) => x.id === e.keepsake);
       if (k) items.push([k.id as ItemArt, `The ${critterById(e.critter)!.name.toLowerCase()} left ${article(k.name)}.`]);
     }
   }
   const inYard = Math.floor(stored(pet, now()));
-  if (inYard >= 1) items.push(['clover', `${inYard} clover waiting in the yard.`]);
+  if (inYard >= 1) items.push(['clover', `${carrots(inYard)} waiting in the yard.`]);
   const ripe = plots(pet).filter((p) => p && p.readyAtMs <= now()).length;
   if (ripe) items.push(['sprout', `${ripe === 1 ? 'Something is' : `${ripe} plots are`} ready in the garden.`]);
   const m = mood(pet, now(), tz);
@@ -2729,7 +2742,7 @@ function toggleGoal(key: string, name: string): void {
   pet = { ...pet, goal: pet.goal === key ? null : key };
   savePet();
   if (pet.goal) goal('pin');
-  toast(pet.goal ? `Saving up for the ${name.toLowerCase()}. It shows under your clover.` : 'Goal unpinned.');
+  toast(pet.goal ? `Saving up for the ${name.toLowerCase()}. It shows under your carrots.` : 'Goal unpinned.');
   play('flip');
   render();
 }
@@ -2868,6 +2881,8 @@ interface ShopUi {
   nodes: Node[];
   sub: HTMLElement;
   clover: HTMLElement;
+  /** The platform's clover, beside her carrots; hidden until the wallet answers (walletChip). */
+  leaf: { chip: HTMLButtonElement; count: HTMLElement };
   cats: Record<ShopCat, HTMLButtonElement>;
   display: HTMLElement;
   grid: HTMLElement;
@@ -2918,6 +2933,8 @@ interface ShopItem {
 function buildShopScreen(): ShopUi {
   const sub = h('div', { class: 'sub' });
   const clover = h('span');
+  const leafCount = h('span');
+  const leaf = { chip: h('button', { class: 'chip leaf-chip', type: 'button', hidden: '' }), count: leafCount };
   const cats = {} as Record<ShopCat, HTMLButtonElement>;
   for (const c of SHOP_CATS) {
     const b = h('button', { type: 'button', class: 'seg-tab', text: SHOP_CAT_NAME[c] });
@@ -2929,9 +2946,10 @@ function buildShopScreen(): ShopUi {
   const header = h('header', { class: 'hud page-hud' },
     h('div', { class: 'hud-top' },
       h('div', { class: 'who' }, h('div', { class: 'name', text: 'Shop' }), sub),
+      walletChip(leaf),
       cloverChip(clover)));
   const top = h('div', { class: 'shop-top' }, h('nav', { class: 'seg shop-cats', 'aria-label': 'Shop sections' }, ...SHOP_CATS.map((c) => cats[c])), display);
-  return { nodes: [header, top, grid], sub, clover, cats, display, grid };
+  return { nodes: [header, top, grid], sub, clover, leaf, cats, display, grid };
 }
 
 /** To the shop: a category, one event's decor, or one thing in the display case (a goal key). */
@@ -2945,7 +2963,7 @@ function openShop(opts: { cat?: ShopCat; event?: string | null; select?: string 
   goTab('shop');
 }
 
-/** The price, with its clover. */
+/** The price, with its carrot. */
 function priceTag(price: number): HTMLElement {
   return h('span', { class: 'pr' }, img(itemSprite('clover'), 1), price.toLocaleString());
 }
@@ -3075,7 +3093,7 @@ function decorItems(): ShopItem[] {
 }
 
 function buyAnother(price: number, buy: () => void): HTMLButtonElement {
-  const b = h('button', { class: 'btn', type: 'button', 'aria-label': `Buy another for ${price} clover` }, '+1 for ', priceTag(price));
+  const b = h('button', { class: 'btn', type: 'button', 'aria-label': `Buy another for ${carrots(price)}` }, '+1 for ', priceTag(price));
   b.addEventListener('click', buy);
   return b;
 }
@@ -3321,7 +3339,7 @@ function shopCard(it: ShopItem): HTMLButtonElement {
   const foot = it.state === 'locked' ? h('span', { class: 'pr locked' }, img(padlock(), 1), 'Locked')
     : it.note ? h('span', { class: `pr ${it.state === 'place' ? '' : 'mine'}`.trim(), text: it.note })
       : priceTag(it.price);
-  const label = `${it.name}. ${it.state === 'locked' ? 'Locked' : it.note ?? `${it.price} clover${it.state === 'saving' ? ', not enough yet' : ''}`}.`;
+  const label = `${it.name}. ${it.state === 'locked' ? 'Locked' : it.note ?? `${carrots(it.price)}${it.state === 'saving' ? ', not enough yet' : ''}`}.`;
   const b = h('button', { class: `shop-card ${it.state}`, type: 'button', 'aria-pressed': String(on), 'aria-label': label, 'data-key': it.key },
     it.limited && it.state !== 'owned' && it.state !== 'wearing' ? h('span', { class: 'tag', text: 'Limited' }) : null,
     pet.goal === it.key ? h('span', { class: 'tag goal', text: 'Goal' }) : null,
@@ -3398,9 +3416,9 @@ function confirmPlot(i: number): void {
     h('div', { class: 'event-art' }, img(itemSprite('sprout'), 4)),
     h('div', { class: 'eyebrow', text: 'The veg patch' }),
     h('h2', { text: `Dig a ${ORDINAL[i]} plot?` }),
-    h('p', { text: 'One more bed to grow strawberries, golden carrots or clover sprouts in.' }),
+    h('p', { text: 'One more bed to grow carrots, strawberries or golden carrots in.' }),
     h('div', { class: 'actions-col' },
-      button(pet.clover >= u.price ? `Dig it for ${u.price} clover` : `${u.price} clover: ${u.price - pet.clover} more to go`, 'btn primary', () => {
+      button(pet.clover >= u.price ? `Dig it for ${carrots(u.price)}` : `${carrots(u.price)}: ${(u.price - pet.clover).toLocaleString()} more to go`, 'btn primary', () => {
         const r = buyUpgrade(pet, u.id);
         if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? moreClover(u.price) : plotLockReason(i)); return; }
         pet = r.state;
@@ -3660,12 +3678,12 @@ function gardenTap(e: { clientX: number; clientY: number }): void {
   } else if (hit.kind === 'building') {
     if (hit.state === 'owned') {
       if (stored(pet, n) >= 1) collectYard(gardenUi?.claim.hidden ? undefined : gardenUi?.claim);
-      else toast(`${BUILDINGS[hit.id].name}: makes ${Math.round(BUILDINGS[hit.id].perHour * 24)} clover a day.`);
+      else toast(`${BUILDINGS[hit.id].name}: makes ${carrots(Math.round(BUILDINGS[hit.id].perHour * 24))} a day.`);
     } else if (hit.state === 'free') confirmBuild(hit.id);
-    else { const q = BUILDINGS[hit.id].requires!; toast(`${BUILDINGS[hit.id].name}s come after ${q.count} ${q.building === 'patch' ? 'clover patches' : 'beehives'}.`); }
-  } else if (hit.state === 'owned') toast(`The shed holds ${storageHours(pet)} hours of clover.`);
+    else { const q = BUILDINGS[hit.id].requires!; toast(`${BUILDINGS[hit.id].name}s come after ${q.count} ${q.building === 'patch' ? 'carrot patches' : 'beehives'}.`); }
+  } else if (hit.state === 'owned') toast(`The shed holds ${storageHours(pet)} hours of carrots.`);
   else if (hit.state === 'free') confirmShed();
-  else toast('The shed comes after 3 clover patches.');
+  else toast('The shed comes after 3 carrot patches.');
   renderGarden();
 }
 
@@ -3701,7 +3719,7 @@ function weedPlot(i: number): void {
     gardenScene?.burst('dandelion', 1, performance.now(), { x: spot.x, y: spot.y - 12 });
     gardenScene?.burst('clover', 2, performance.now() + 200, { x: spot.x, y: spot.y - 6 });
   }
-  toast(`Pulled a dandelion: +${r.clover} clover.${here ? ` ${pet.name} munches it happily.` : ''}`);
+  toast(`Pulled a dandelion: +${carrots(r.clover)}.${here ? ` ${pet.name} munches it happily.` : ''}`);
   renderGarden();
 }
 
@@ -3715,7 +3733,7 @@ function pickPlot(i: number, quiet = false): CropId | null {
   haptic('success');
   const spot = PLOT_SPOTS[i];
   if (spot) gardenScene?.burst(CROP_ART[r.crop], 2, performance.now(), { x: spot.x, y: spot.y - 14 });
-  const got = r.crop === 'sprout' ? `+${r.clover} clover.` : r.crop === 'berry' ? `${cropYield(pet, 'berry')} strawberries, in the pantry.`
+  const got = r.crop === 'sprout' ? `+${carrots(r.clover)}.` : r.crop === 'berry' ? `${cropYield(pet, 'berry')} strawberries, in the pantry.`
     : cropYield(pet, 'golden') > 1 ? 'Two golden carrots, in the pantry. She always loves these.' : 'A golden carrot, in the pantry. She always loves these.';
   if (!quiet) toast(`Picked! ${got}`);
   note(`First ${CROPS[r.crop].name.toLowerCase()} from the garden.`, CROP_ART[r.crop], `harvest:${r.crop}`);
@@ -3754,7 +3772,7 @@ function pickAll(): void {
   renderGarden();
   const got = pet.clover - clover;
   const beds = ready.length === 1 ? 'the bed' : `${ready.length} beds`;
-  toast(`Picked ${beds}${got > 0 ? `: +${got} clover` : ''}.${replanted ? ` ${replanted === ready.length ? 'Replanted' : `Replanted ${replanted}`}, the same again.` : ''}${empty.length ? ` Not enough clover to replant the ${empty[0]}.` : ''}`);
+  toast(`Picked ${beds}${got > 0 ? `: +${carrots(got)}` : ''}.${replanted ? ` ${replanted === ready.length ? 'Replanted' : `Replanted ${replanted}`}, the same again.` : ''}${empty.length ? ` Not enough carrots to replant the ${empty[0]}.` : ''}`);
 }
 
 /** What to plant in plot `i`. `last`: what was just picked there, offered first as the same again. */
@@ -3766,7 +3784,7 @@ function openSeeds(i: number, last?: CropId): void {
       const s = itemSprite(CROP_ART[c]);
       const b = h('button', {
         class: 'seed', type: 'button',
-        'aria-label': `${info.name}. ${info.seedCost ? `${info.seedCost} clover` : 'Free'}. Ready in ${fmtDuration(growMs(pet, c))}. Gives ${yields(c)}.`,
+        'aria-label': `${info.name}. ${info.seedCost ? `${carrots(info.seedCost)}` : 'Free'}. Ready in ${fmtDuration(growMs(pet, c))}. Gives ${yields(c)}.`,
       },
       img(s, fitScale(s, 26)),
       h('span', { class: 'nm', text: c === last ? `${info.name} again` : info.name }),
@@ -3774,7 +3792,7 @@ function openSeeds(i: number, last?: CropId): void {
       info.seedCost ? h('span', { class: 'pr' }, img(itemSprite('clover'), 1), String(info.seedCost)) : h('span', { class: 'pr', text: 'Free' }));
       b.addEventListener('click', () => {
         const r = plant(pet, i, c, now());
-        if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough clover for those seeds.' : 'That plot is busy.'); return; }
+        if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough carrots for those seeds.' : 'That plot is busy.'); return; }
         pet = r.state;
         savePet();
         play('place');
@@ -3797,9 +3815,9 @@ function openSeeds(i: number, last?: CropId): void {
   });
 }
 
-/** "Makes 6 clover a day": what the next one of a kind brings. (No payback: late in the yard it reads as "not worth it".) */
+/** "Makes 6 carrots a day": what the next one of a kind brings. (No payback: late in the yard it reads as "not worth it".) */
 function paysLine(id: BuildingId): string {
-  return `Makes ${Math.round(payback(pet, id).perDay)} clover a day`;
+  return `Makes ${carrots(Math.round(payback(pet, id).perDay))} a day`;
 }
 
 /** Build the next of a kind, from its "+" spot. */
@@ -3812,14 +3830,14 @@ function confirmBuild(id: BuildingId): void {
     h('h2', { text: `Build ${article(b.name)}?` }),
     h('p', { text: `${paysLine(id)}, even while you're away. You have ${countOf(pet, id)} of ${b.max}.` }),
     h('div', { class: 'actions-col' },
-      button(pet.clover >= price ? `Build for ${price} clover` : `${price} clover: not enough yet`, 'btn primary', () => {
+      button(pet.clover >= price ? `Build for ${carrots(price)}` : `${carrots(price)}: not enough yet`, 'btn primary', () => {
         const r = buyBuilding(pet, id, now());
-        if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough clover yet.' : 'Not yet.'); return; }
+        if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough carrots yet.' : 'Not yet.'); return; }
         pet = r.state;
         savePet();
         play('place');
         haptic('success');
-        toast(`${b.name} built. It makes clover every hour.`);
+        toast(`${b.name} built. It makes carrots every hour.`);
         note(`Built ${article(b.name)} in the yard.`, 'clover', `yard:${id}`);
         close();
         renderGarden();
@@ -3835,15 +3853,15 @@ function confirmShed(): void {
     h('div', { class: 'event-art' }, img(itemSprite('shed'), 4)),
     h('div', { class: 'eyebrow', text: 'The yard' }),
     h('h2', { text: 'Build the shed?' }),
-    h('p', { text: `The yard's storage holds ${storageHours(pet) + 12} hours of clover, not ${storageHours(pet)}, so a day away wastes nothing.` }),
+    h('p', { text: `The yard's storage holds ${storageHours(pet) + 12} hours of carrots, not ${storageHours(pet)}, so a day away wastes nothing.` }),
     h('div', { class: 'actions-col' },
-      button(pet.clover >= price ? `Build for ${price} clover` : `${price} clover: not enough yet`, 'btn primary', () => {
+      button(pet.clover >= price ? `Build for ${carrots(price)}` : `${carrots(price)}: not enough yet`, 'btn primary', () => {
         const r = buyShed(pet, now());
-        if (!r.ok) { play('nope'); toast('Not enough clover yet.'); return; }
+        if (!r.ok) { play('nope'); toast('Not enough carrots yet.'); return; }
         pet = r.state;
         savePet();
         play('place');
-        toast('The shed holds more clover now.');
+        toast('The shed holds more carrots now.');
         close();
         renderGarden();
       }),
@@ -3901,7 +3919,7 @@ function renderGarden(): void {
     g.right.replaceChildren(...(shut ? [img(padlock(), 3)] : []));
   }
   g.left.setAttribute('aria-label', prev ? `Walk to the ${AREA_NAME[prev].toLowerCase()}` : '');
-  g.right.setAttribute('aria-label', !next ? '' : shut ? `The ${AREA_NAME[next].toLowerCase()} is shut: open it for ${MEADOW.gate} clover` : `Walk to the ${AREA_NAME[next].toLowerCase()}`);
+  g.right.setAttribute('aria-label', !next ? '' : shut ? `The ${AREA_NAME[next].toLowerCase()} is shut: open it for ${carrots(MEADOW.gate)}` : `Walk to the ${AREA_NAME[next].toLowerCase()}`);
   g.dots.forEach((d, j) => {
     d.setAttribute('aria-current', String(j === i));
     d.classList.toggle('locked', gated(AREAS[j]!));
@@ -3929,8 +3947,8 @@ function renderGarden(): void {
     if (growing) chips.push(`${CROPS[growing.crop].name} · ${fmtDuration(growing.readyAtMs - n)}`);
   } else if (area === 'yard') {
     line = perHour(pet)
-      ? `The yard makes ${Math.round(perHour(pet) * 24)} clover a day. Tap a + to build.`
-      : 'Tap a + to build a clover patch. It grows clover all day.';
+      ? `The yard makes ${carrots(Math.round(perHour(pet) * 24))} a day. Tap a + to build.`
+      : 'Tap a + to build a carrot patch. It grows carrots all day.';
     chips.push(`${countOf(pet, 'patch')} of ${BUILDINGS.patch.max} patches`, `${countOf(pet, 'hive')} of ${BUILDINGS.hive.max} hives`);
   } else {
     line = meadowLine();
@@ -3955,7 +3973,7 @@ function renderGarden(): void {
   const nextBed = plotCount(pet);
   const nextUp = area === 'patch' && !arranging && plotOffer(pet, nextBed) === 'next' ? plotUpgrade(nextBed) : undefined;
   if (nextUp) {
-    const chip = h('button', { type: 'button', class: `tchip plot-offer${pet.clover >= nextUp.price ? ' ready' : ''}`, 'aria-label': `Dig the ${ORDINAL[nextBed]} plot for ${nextUp.price} clover` },
+    const chip = h('button', { type: 'button', class: `tchip plot-offer${pet.clover >= nextUp.price ? ' ready' : ''}`, 'aria-label': `Dig the ${ORDINAL[nextBed]} plot for ${carrots(nextUp.price)}` },
       h('span', { text: `Plot ${nextBed + 1}` }), img(itemSprite('clover'), 1), h('span', { text: String(nextUp.price) }));
     chip.addEventListener('click', () => confirmPlot(nextBed));
     g.chips.append(chip);
@@ -3963,7 +3981,7 @@ function renderGarden(): void {
   const showClaim = area === 'yard' && inYard >= 1 && !arranging;
   if (showClaim) {
     g.claim.replaceChildren(img(itemSprite('clover'), 3), h('span', { class: 'lbl', text: 'Collect' }), h('span', { class: 'amt', text: `+${inYard}` }));
-    g.claim.setAttribute('aria-label', `Collect ${inYard} clover`);
+    g.claim.setAttribute('aria-label', `Collect ${carrots(inYard)}`);
   }
   if (!g.claim.classList.contains('popping')) g.claim.hidden = !showClaim;
   // (Upgrades has the yard's buildings too; Forage goes at the end of every area's row but while arranging)
@@ -3972,7 +3990,7 @@ function renderGarden(): void {
     ? [actButton('Pick & replant', 'strawberry', () => pickAll(), { badge: ready ? String(ready) : undefined, off: !ready && "Nothing's ripe yet. Tap a plot to see how long." }),
       actButton('Plant', 'leafy', () => openSeeds(empty), { off: empty < 0 && 'Every plot is growing something.' }), upgrades]
     : area === 'yard'
-      ? [actButton('Collect', 'clover', () => { collectYard(gardenUi?.claim.hidden ? undefined : gardenUi?.claim); renderGarden(); }, { badge: inYard >= 1 ? String(inYard) : undefined, off: inYard < 1 && (perHour(pet) ? 'Nothing to collect yet. The yard fills up every hour.' : 'Build a clover patch first: tap a + in the yard.') }),
+      ? [actButton('Collect', 'clover', () => { collectYard(gardenUi?.claim.hidden ? undefined : gardenUi?.claim); renderGarden(); }, { badge: inYard >= 1 ? String(inYard) : undefined, off: inYard < 1 && (perHour(pet) ? 'Nothing to collect yet. The yard fills up every hour.' : 'Build a carrot patch first: tap a + in the yard.') }),
         actButton('Build', 'shed', () => openGardenUpgrades())]
       : meadowButtons();
   if (!arranging) buttons.push(g.forage);
@@ -3980,7 +3998,7 @@ function renderGarden(): void {
   g.acts.replaceChildren(...buttons);
   g.canvas.setAttribute('aria-label', area === 'patch'
     ? `The veg patch: ${ps.length} plots, ${ready} ready to pick.`
-    : area === 'yard' ? `The yard: ${countOf(pet, 'patch')} clover patches, ${countOf(pet, 'hive')} beehives, ${countOf(pet, 'log')} mushroom logs, ${inYard} clover waiting.`
+    : area === 'yard' ? `The yard: ${countOf(pet, 'patch')} carrot patches, ${countOf(pet, 'hive')} beehives, ${countOf(pet, 'log')} mushroom logs, ${carrots(inYard)} waiting.`
       : hasUpgrade(pet, 'meadow') ? `The meadow: ${meadowItems(burrow).map((i) => byId(i.id)?.name).filter(Boolean).join(', ') || 'empty grass'}.${arranging ? ' Drag a piece to move it. With the keyboard: N and P pick a piece, arrow keys move it (Shift for bigger steps), F flips it, Delete puts it away.' : ''}` : 'The meadow, behind its gate.');
 }
 
@@ -4012,11 +4030,11 @@ function confirmMeadow(then?: () => void): void {
     h('div', { class: 'event-art' }, img(itemSprite('sunflowers'), 4)),
     h('div', { class: 'eyebrow', text: 'The meadow' }),
     h('h2', { text: 'Open the meadow?' }),
-    h('p', { text: `Past the gate is a meadow for outdoor decor. Some pieces help the yard: sunflowers bring bees to the hives, a birdbath keeps the clover patches green.` }),
+    h('p', { text: `Past the gate is a meadow for outdoor decor. Some pieces help the yard: sunflowers bring bees to the hives, a birdbath keeps the carrot patches green.` }),
     h('div', { class: 'actions-col' },
-      button(pet.clover >= MEADOW.gate ? `Open it for ${MEADOW.gate} clover` : `${MEADOW.gate} clover: not enough yet`, 'btn primary', () => {
+      button(pet.clover >= MEADOW.gate ? `Open it for ${carrots(MEADOW.gate)}` : `${carrots(MEADOW.gate)}: not enough yet`, 'btn primary', () => {
         const r = buyUpgrade(pet, 'meadow');
-        if (!r.ok) { play('nope'); toast('Not enough clover yet.'); return; }
+        if (!r.ok) { play('nope'); toast('Not enough carrots yet.'); return; }
         pet = r.state;
         savePet();
         play('gift');
@@ -4063,11 +4081,11 @@ function openMeadowShop(): void {
       else if (mine) {
         right = button('Put out', 'btn small', () => { putOut(mine); play('place'); redraw(); renderGarden(); });
       } else {
-        right = h('button', { class: 'btn small', type: 'button', 'aria-label': `${def.name}. Buy for ${def.price} clover.` },
+        right = h('button', { class: 'btn small', type: 'button', 'aria-label': `${def.name}. Buy for ${carrots(def.price)}.` },
           img(itemSprite('clover'), 1), String(def.price));
         right.addEventListener('click', () => {
           const paid = spendClover(pet, def.price);
-          if (!paid) { play('nope'); toast('Not enough clover yet.'); return; }
+          if (!paid) { play('nope'); toast('Not enough carrots yet.'); return; }
           pet = paid;
           savePet();
           const item: PlacedItem = { uid: newUid(), id: def.id, x: 0, y: 0, flip: false, placed: false };
@@ -4153,7 +4171,7 @@ function meadowButtons(): HTMLButtonElement[] {
 }
 
 function meadowLine(): string {
-  if (!hasUpgrade(pet, 'meadow')) return `Past the gate: the meadow. Open it for ${MEADOW.gate} clover.`;
+  if (!hasUpgrade(pet, 'meadow')) return `Past the gate: the meadow. Open it for ${carrots(MEADOW.gate)}.`;
   if (arranging) return gardenSel ? 'Drag it where you like.' : 'Tap a piece to move it.';
   return meadowItems(burrow).length ? 'A lovely spot for friends to sit when they visit.' : 'Nothing in the meadow yet. Try the shop.';
 }
@@ -4195,7 +4213,7 @@ function openForage(): void {
       h('div', { class: 'eyebrow', text: 'Forage' }),
       h('h2', { text: `Send ${pet.name} foraging` }),
       h('div', { class: 'gift-kinds' }, ...trips),
-      h('p', { class: 'note', text: 'She comes home with clover, strawberries, finds for the shelf, and now and then a golden carrot: the longer she\'s out, the fuller her basket. Nobody can feed or clean her while she\'s away, so she\'ll come back hungry.' }),
+      h('p', { class: 'note', text: 'She comes home with carrots, strawberries, finds for the shelf, and now and then a golden carrot: the longer she\'s out, the fuller her basket. Nobody can feed or clean her while she\'s away, so she\'ll come back hungry.' }),
       h('div', { class: 'actions-col' }, button('Close', 'btn', close)),
     ];
   });
@@ -4204,27 +4222,179 @@ function openForage(): void {
 // ------------------------------------------------------------------ garden upgrades and the yard
 
 function yields(c: CropId): string {
-  if (c === 'sprout') return `${sproutClover(pet)} clover`;
+  if (c === 'sprout') return carrots(sproutClover(pet));
   const n = cropYield(pet, c);
   return c === 'berry' ? `${n} strawberries` : n === 1 ? '1 golden carrot' : `${n} golden carrots`;
 }
 
 /** Why something can't be bought yet. */
 function moreClover(price: number): string {
-  return `${price - pet.clover} more clover to go.`;
+  const n = price - pet.clover;
+  return `${n.toLocaleString()} more ${n === 1 ? 'carrot' : 'carrots'} to go.`;
 }
 
-/** The clover count in a header: a button, to how to get more. */
+/** Her carrots (the money) in a header: a button, to how to get more. */
 function cloverChip(count: HTMLElement): HTMLButtonElement {
-  const b = h('button', { class: 'chip clover-chip', type: 'button', 'aria-description': 'How to get more clover' }, img(itemSprite('clover'), 2, 'Clover'), count);
+  const b = h('button', { class: 'chip clover-chip', type: 'button', 'aria-description': 'How to get more carrots' }, img(itemSprite('clover'), 2, 'Carrots'), count);
   b.addEventListener('click', () => openCloverSheet());
   return b;
 }
 
+// ------------------------------------------------------------------ the clover shelf
+
+/*
+ * Clover is the platform's currency, not hers: players earn it from Daily and
+ * Weekly Quests in any OddsRabbit game, and only the server makes it. Here it
+ * buys a time warp (warp.ts), one way only: carrots never become clover. The
+ * shelf shows only where the host can spend it and the player has a wallet:
+ * clover opens to players in stages, and `wallet.items()` is null until then.
+ * Prices and the weekly limit are the server's, never this game's.
+ */
+let wallet: WalletItems | null = null;
+/** A spend in flight: one at a time, so a double tap can't send two. */
+let walletBusy = false;
+
+function walletPossible(): boolean {
+  return !!OR.user && !PREVIEW && OR.capabilities.has('wallet.items') && OR.capabilities.has('wallet.spend')
+    && typeof OR.wallet?.items === 'function';
+}
+
+/** The shop header's clover pill: hidden until the wallet answers with something. */
+function walletChip(leaf: ShopUi['leaf']): HTMLButtonElement {
+  leaf.chip.replaceChildren(img(itemSprite('cloverleaf'), 2, 'Clover'), leaf.count);
+  leaf.chip.setAttribute('aria-description', 'The clover shelf');
+  leaf.chip.addEventListener('click', () => openCloverShelf());
+  return leaf.chip;
+}
+
+function renderWalletChip(): void {
+  const leaf = shopUi?.leaf;
+  if (!leaf) return;
+  leaf.chip.hidden = !wallet || !wallet.items.some((i) => i.item === WARP_ITEM);
+  leaf.count.textContent = wallet ? wallet.balance.toLocaleString() : '';
+  leaf.chip.setAttribute('aria-label', wallet ? `Clover shelf: ${wallet.balance.toLocaleString()} clover` : 'Clover shelf');
+}
+
+/** Ask the server for her clover and this game's items. Never throws; null hides the shelf. */
+async function refreshWallet(): Promise<void> {
+  wallet = walletPossible() ? await OR.wallet.items().catch(() => null) : null;
+  renderWalletChip();
+}
+
 /**
- * Tapping the clover count: what's ready to collect now (with a way there),
- * what boosts her clover and by how much, and every way to earn it, with the
- * game's real numbers. There's no buying clover: it's all earned.
+ * On opening: a warp whose spend never got an answer (the app closed, the
+ * network dropped) is sent again with its own key. The server charges a key
+ * once, so this either finishes that purchase or learns it was refused.
+ */
+async function settlePendingWarp(): Promise<void> {
+  const pending = warpOf(pet).pending;
+  if (!pending || !walletPossible() || walletBusy) return;
+  await spendWarp(pending.key, { quiet: true });
+}
+
+/** Send the spend for `key` and pay or drop the warp recorded for it. */
+async function spendWarp(key: string, opts: { quiet?: boolean } = {}): Promise<void> {
+  walletBusy = true;
+  try {
+    const res = await OR.wallet.spend({ item: WARP_ITEM, key });
+    const done = finishWarp(pet, key);
+    pet = done.state;
+    savePet();
+    if (wallet) wallet = { balance: res.balance, items: wallet.items.map((i) => (i.item === res.item ? { ...i, remaining: res.remaining } : i)) };
+    renderWalletChip();
+    if (done.carrots > 0) {
+      play('clover');
+      toast(`Time warp: +${carrots(done.carrots)}, eight hours of her income.`);
+      // no `first` key: those are kept for good, and finishWarp already pays a key once
+      note(`Time warp: +${carrots(done.carrots)}.`, 'clover');
+    }
+    refreshClover();
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (typeof code === 'string' && WARP_REFUSED.has(code)) {
+      pet = dropWarp(pet, key);
+      savePet();
+      if (!opts.quiet) {
+        play('nope');
+        toast(code === 'wallet/insufficient' ? 'Not enough clover for that yet.'
+          : code === 'wallet/limit' ? "That's this week's time warps. More on Monday."
+            : 'The clover shelf is closed just now.');
+      }
+      void refreshWallet();
+    } else if (!opts.quiet) {
+      // Kept with its key: the next open sends it again, and it's charged at most once.
+      toast("Couldn't reach the clover shelf. It'll try again next time.");
+    }
+  } finally {
+    walletBusy = false;
+  }
+}
+
+/** Buy a warp: record it (key and carrots) before the spend goes, then send it. */
+function buyWarp(): void {
+  if (walletBusy) return;
+  const nonce = crypto.getRandomValues(new Uint32Array(2)).join('');
+  const started = startWarp(pet, newWarpKey(pet.petId, now(), nonce), now());
+  pet = started.state;
+  savePet();
+  void spendWarp(started.key);
+}
+
+/** The carrot count everywhere it shows, after a warp paid. */
+function refreshClover(): void {
+  if (shopUi) shopUi.clover.textContent = String(pet.clover);
+  shopSig = '';
+  if (tab === 'shop') renderShop();
+}
+
+/**
+ * The clover shelf: her clover, where it comes from, and what it buys here.
+ * Only the warp for now; outfits and decor come as their art lands.
+ */
+function openCloverShelf(): void {
+  if (!wallet) return;
+  openSheet((close) => {
+    const w = wallet!;
+    const warp = w.items.find((i) => i.item === WARP_ITEM);
+    const rows: Node[] = [];
+    if (warp) {
+      const gives = warpOf(pet).pending?.carrots ?? warpCarrots(pet);
+      const left = warp.remaining;
+      const sold = left !== null && left <= 0;
+      const broke = w.balance < warp.price;
+      const pending = !!warpOf(pet).pending;
+      const buy = h('button', { class: 'btn small primary', type: 'button', 'aria-label': `Time warp. Buy for ${warp.price} clover.` },
+        img(itemSprite('cloverleaf'), 1), String(warp.price));
+      if (sold || broke || walletBusy) buy.disabled = true;
+      buy.addEventListener('click', () => {
+        if (pending) { void spendWarp(warpOf(pet).pending!.key); close(); return; }
+        buyWarp();
+        close();
+      });
+      const why = sold ? "That's this week's two. More on Monday."
+        : broke ? `${(warp.price - w.balance).toLocaleString()} more clover to go.`
+          : left !== null ? `${left} left this week.` : '';
+      rows.push(h('li', {},
+        h('span', { class: 'ico' }, img(itemSprite('moon'), 2)),
+        h('span', { class: 'txt' },
+          h('span', { class: 'nm', text: 'Time warp' }),
+          h('span', { class: 'meta', text: `Eight hours of her income, now: +${carrots(gives)}. ${why}`.trim() })),
+        buy));
+    }
+    return [
+      h('div', { class: 'eyebrow', text: 'Clover shelf' }),
+      h('h2', {}, img(itemSprite('cloverleaf'), 2), ` ${w.balance.toLocaleString()} clover`),
+      h('p', { class: 'note', text: 'Clover comes from Daily and Weekly Quests in any OddsRabbit game. Carrots stay hers: they never turn into clover.' }),
+      h('ul', { class: 'list perks' }, ...rows),
+      h('div', { class: 'actions-col' }, button('Close', 'btn', close)),
+    ];
+  });
+}
+
+/**
+ * Tapping her carrots: what's ready to collect now (with a way there), what
+ * boosts her carrots and by how much, and every way to earn them, with the
+ * game's real numbers. There's no buying carrots: they're all earned.
  */
 function openCloverSheet(): void {
   goal('earn');
@@ -4242,11 +4412,11 @@ function openCloverSheet(): void {
       ready.push(['gift', 'Her daily gift', `About +${amt} today`, b]);
     }
     const inYard = Math.floor(stored(pet, n));
-    if (inYard >= 1) ready.push(['clover', `${inYard} waiting in the yard`, 'Collect it in the garden', button('Go', 'btn small', go(() => { goTab('garden'); goArea('yard'); }))]);
+    if (inYard >= 1) ready.push(['clover', `${inYard} waiting in the yard`, 'Collect them in the garden', button('Go', 'btn small', go(() => { goTab('garden'); goArea('yard'); }))]);
     const ripe = plots(pet).filter((p) => p && p.readyAtMs <= n).length;
     if (ripe) ready.push(['strawberry', ripe === 1 ? 'A crop is ready' : `${ripe} crops are ready`, 'Pick them in the garden', button('Go', 'btn small', go(() => { goTab('garden'); goArea('patch'); }))]);
     if (!holiday && !isOut(pet, n) && !isAsleep(pet, n) && pet.needs.energy >= FORAGE.minEnergy) {
-      ready.push(['basket', 'She can go foraging', 'She brings home clover and finds', button('Go', 'btn small', go(() => { goTab('garden'); openForage(); }))]);
+      ready.push(['basket', 'She can go foraging', 'She brings home carrots and finds', button('Go', 'btn small', go(() => { goTab('garden'); openForage(); }))]);
     }
     const careLeft = BOND_DAILY_CAP - pet.bondToday;
     if (!holiday && careLeft > 0) ready.push(['heart', 'Look after her', `${careLeft} more today pay +${CLOVER.perCare} each`, button('Go', 'btn small', go(() => goTab('burrow')))]);
@@ -4275,29 +4445,29 @@ function openCloverSheet(): void {
     if (pet.supporter) boosts.push(['star', 'Supporter', `+${Math.round((SUPPORTER_BONUS - 1) * 100)}% on everything`]);
 
     const ways: [ItemArt, string, string][] = [
-      ['heart', 'Look after her', `Feed, pet, play and clean: +${CLOVER.perCare} clover each, the first ${BOND_DAILY_CAP} times a day.`],
-      ['gift', 'Her daily gift', `${CLOVER.giftBase} clover, +${CLOVER.giftStep} for each day of your streak, up to ${CLOVER.giftMax}. Streak milestones pay extra.`],
-      ['clover', 'The yard', 'Clover patches, beehives and mushroom logs make clover every hour, even while you’re away.'],
-      ['strawberry', 'The garden', `Clover sprouts grow into ${SPROUT_CLOVER} clover or more (richer soil adds to it).`],
-      ['basket', 'Foraging', 'Send her out for a few hours: she brings home clover, strawberries and finds.'],
+      ['heart', 'Look after her', `Feed, pet, play and clean: +${carrots(CLOVER.perCare)} each, the first ${BOND_DAILY_CAP} times a day.`],
+      ['gift', 'Her daily gift', `${carrots(CLOVER.giftBase)}, +${CLOVER.giftStep} for each day of your streak, up to ${CLOVER.giftMax}. Streak milestones pay extra.`],
+      ['clover', 'The yard', 'Carrot patches, beehives and mushroom logs make carrots every hour, even while you’re away.'],
+      ['strawberry', 'The garden', `A bed of carrots grows into ${carrots(SPROUT_CLOVER)} or more (richer soil adds to it).`],
+      ['basket', 'Foraging', 'Send her out for a few hours: she brings home carrots, strawberries and finds.'],
       ['carrot', 'Friends', `+${visitPay(pet)} when you visit a friend, and when one visits you. More friends pay bonuses.`],
-      ['marble', 'Finds and sets', 'Finishing a set in her collection raises all the clover she earns.'],
-      ['star', 'Her bond', 'Each new bond level pays a bonus, and raises the clover she earns.'],
+      ['marble', 'Finds and sets', 'Finishing a set in her collection raises all the carrots she earns.'],
+      ['star', 'Her bond', 'Each new bond level pays a bonus, and raises the carrots she earns.'],
     ];
 
     return [
       closeX(close),
-      h('div', { class: 'eyebrow', text: 'Clover' }),
+      h('div', { class: 'eyebrow', text: 'Carrots' }),
       h('h2', {}, img(itemSprite('clover'), 2), ` ${pet.clover.toLocaleString()}`),
       h('h3', { class: 'sheet-h', text: 'Ready now' }),
       ready.length
         ? h('ul', { class: 'list perks clover-ready' }, ...ready.map(([art, nm, sub, b]) => row(art, nm, sub, b)))
-        : h('p', { class: 'note', text: holiday ? `${pet.name} is on holiday: clover waits until she's home.` : 'Nothing to collect right now. Her gift is back tomorrow, and the yard keeps filling.' }),
-      h('h3', { class: 'sheet-h', text: boosts.length ? `Your clover rate: ${pct(r.total - 1)}` : 'Your clover rate' }),
+        : h('p', { class: 'note', text: holiday ? `${pet.name} is on holiday: carrots wait until she's home.` : 'Nothing to collect right now. Her gift is back tomorrow, and the yard keeps filling.' }),
+      h('h3', { class: 'sheet-h', text: boosts.length ? `Your carrot rate: ${pct(r.total - 1)}` : 'Your carrot rate' }),
       boosts.length ? h('ul', { class: 'list perks' }, ...boosts.map(([art, nm, sub]) => row(art, nm, sub))) : null,
       h('p', { class: 'note', text: boosts.length
-        ? 'It boosts clover from looking after her, her gift, finds, foraging and wild visitors.'
-        : 'Bond levels, collection sets and best friends each raise the clover she earns from care, her gift, finds, foraging and wild visitors.' }),
+        ? 'It boosts carrots from looking after her, her gift, finds, foraging and wild visitors.'
+        : 'Bond levels, collection sets and best friends each raise the carrots she earns from care, her gift, finds, foraging and wild visitors.' }),
       h('h3', { class: 'sheet-h', text: 'Ways to earn' }),
       h('ul', { class: 'list perks' }, ...ways.map(([art, nm, sub]) => row(art, nm, sub))),
       h('div', { class: 'actions-col' }, button('Done', 'btn primary', close)),
@@ -4325,7 +4495,7 @@ function shopRow(name: string, what: string, state: { price: number } | { owned:
   let save: HTMLElement | null = null;
   if ('price' in state) {
     kind = pet.clover >= state.price ? 'buy' : 'saving';
-    right = h('button', { class: `btn small${kind === 'buy' ? ' primary' : ''}`, type: 'button', 'aria-label': `${name}. Buy for ${state.price} clover.` },
+    right = h('button', { class: `btn small${kind === 'buy' ? ' primary' : ''}`, type: 'button', 'aria-label': `${name}. Buy for ${carrots(state.price)}.` },
       img(itemSprite('clover'), 1), String(state.price));
     right.addEventListener('click', onBuy);
     if (kind === 'saving') {
@@ -4378,7 +4548,7 @@ function arrangeRows(rows: HTMLElement[]): HTMLElement[] {
 function gardenUpgrades(redraw: () => void): HTMLElement {
   const buy = (id: UpgradeId | 'soil', label: string) => () => {
     const r = buyUpgrade(pet, id);
-    if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough clover yet.' : 'Not yet.'); return; }
+    if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough carrots yet.' : 'Not yet.'); return; }
     pet = r.state;
     savePet();
     play('clover');
@@ -4400,11 +4570,11 @@ function gardenUpgrades(redraw: () => void): HTMLElement {
   }
   const lvl = soilLevel(pet);
   if (soilMaxed(pet)) {
-    rows.push(shopRow('Richer soil', `As rich as it gets: sprouts give ${sproutClover(pet)} clover, strawberries come ${cropYield(pet, 'berry')} at a time and golden carrots in twos.`,
+    rows.push(shopRow('Richer soil', `As rich as it gets: a bed of carrots gives ${carrots(sproutClover(pet))}, strawberries come ${cropYield(pet, 'berry')} at a time and golden carrots in twos.`,
       { owned: 'Top level' }, () => undefined, { art: 'mound', pips: [lvl, SOIL.maxLevel], key: 'soil' }));
   } else {
     // what the next level adds: always sprouts, and sometimes more strawberries or golden carrots
-    const more = [`sprouts give ${sproutClover(pet) + SOIL.perLevel} clover, not ${sproutClover(pet)}`];
+    const more = [`a bed of carrots gives ${carrots(sproutClover(pet) + SOIL.perLevel)}, not ${sproutClover(pet)}`];
     if (cropYield(pet, 'berry', lvl + 1) > cropYield(pet, 'berry')) more.push(`strawberries come ${cropYield(pet, 'berry', lvl + 1)} at a time`);
     if (cropYield(pet, 'golden', lvl + 1) > cropYield(pet, 'golden')) more.push('golden carrots come in twos');
     const list = more.length > 1 ? `${more.slice(0, -1).join(', ')} and ${more[more.length - 1]}` : more[0]!;
@@ -4424,16 +4594,16 @@ function yardSection(redraw: () => void): HTMLElement {
   const n = now();
   const buyB = (id: (typeof BUILDING_IDS)[number]) => () => {
     const r = buyBuilding(pet, id, now());
-    if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough clover yet.' : r.reason === 'max' ? 'The yard has all of those it can hold.' : 'Not yet.'); return; }
+    if (!r.ok) { play('nope'); toast(r.reason === 'broke' ? 'Not enough carrots yet.' : r.reason === 'max' ? 'The yard has all of those it can hold.' : 'Not yet.'); return; }
     pet = r.state;
     savePet();
     play('place');
     haptic('success');
-    toast(`${BUILDINGS[id].name} built. It makes clover every hour.`);
+    toast(`${BUILDINGS[id].name} built. It makes carrots every hour.`);
     note(`Built ${article(BUILDINGS[id].name)} in the yard.`, 'clover', `yard:${id}`);
     redraw();
   };
-  const plural = (id: BuildingId) => (id === 'patch' ? 'clover patches' : id === 'hive' ? 'beehives' : 'mushroom logs');
+  const plural = (id: BuildingId) => (id === 'patch' ? 'carrot patches' : id === 'hive' ? 'beehives' : 'mushroom logs');
   const rows = BUILDING_IDS.map((id) => {
     const b = BUILDINGS[id];
     const have = countOf(pet, id);
@@ -4450,25 +4620,25 @@ function yardSection(redraw: () => void): HTMLElement {
     shed === null ? { owned: 'Owned' } : shedLocked ? { locked: `After ${SHED_REQUIRES.count} ${plural(SHED_REQUIRES.building)}` } : { price: shed },
     () => {
       const r = buyShed(pet, now());
-      if (!r.ok) { play('nope'); toast('Not enough clover yet.'); return; }
+      if (!r.ok) { play('nope'); toast('Not enough carrots yet.'); return; }
       pet = r.state;
       savePet();
       play('place');
-      toast('The shed holds more clover now.');
+      toast('The shed holds more carrots now.');
       redraw();
     }, { art: 'shed', key: 'shed', need: shed !== null && shedLocked ? { text: `Needs ${SHED_REQUIRES.count} ${plural(SHED_REQUIRES.building)}`, key: SHED_REQUIRES.building } : undefined }));
   const inYard = Math.floor(stored(pet, n));
-  const collectBtn = button(inYard ? `Collect ${inYard} clover` : 'Nothing to collect yet', 'btn primary', () => { collectYard(); redraw(); });
+  const collectBtn = button(inYard ? `Collect ${carrots(inYard)}` : 'Nothing to collect yet', 'btn primary', () => { collectYard(); redraw(); });
   collectBtn.disabled = inYard < 1;
   const rateLine = perHour(pet)
-    ? `Makes ${Math.round(perHour(pet) * 24)} clover a day. Holds ${Math.round(capacity(pet))}.`
-    : 'Build a clover patch and it makes clover every hour, even while you’re away.';
+    ? `Makes ${carrots(Math.round(perHour(pet) * 24))} a day. Holds ${Math.round(capacity(pet))}.`
+    : 'Build a carrot patch and it makes carrots every hour, even while you’re away.';
   return h('div', { class: 'shop-list' }, h('p', { class: 'note', text: rateLine }), perHour(pet) ? collectBtn : null, ...arrangeRows(rows));
 }
 
 /**
  * Collect the yard's clover (only from the garden). With `from`, the big
- * Collect button: it pops, and clovers fly from it into the clover counter,
+ * Collect button: it pops, and carrots fly from it into the carrot counter,
  * which counts up as they land.
  */
 function collectYard(from?: HTMLElement): void {
@@ -4486,7 +4656,7 @@ function collectYard(from?: HTMLElement): void {
     window.setTimeout(() => { from.classList.remove('popping'); gardenSig = ''; renderGarden(); }, 420);
     flyClover(from, counter.parentElement ?? counter, before, pet.clover);
   }
-  toast(`+${r.clover} clover from the yard.`);
+  toast(`+${carrots(r.clover)} from the yard.`);
   goal('yard');
   render();
   renderGarden();
@@ -4495,7 +4665,7 @@ function collectYard(from?: HTMLElement): void {
 /** Held while the counter counts up, so a render doesn't jump it to the end. */
 let cloverCounting = false;
 
-/** Clovers fly from `from` to the counter `to`; each one that lands counts it up a step, from `a` to `b`. */
+/** Carrots fly from `from` to the counter `to`; each one that lands counts it up a step, from `a` to `b`. */
 function flyClover(from: HTMLElement, to: HTMLElement, a: number, b: number): void {
   const counter = gardenUi?.clover;
   if (!counter) return;
@@ -4612,7 +4782,7 @@ function goalHint(g: StarterGoal): string | null {
 function prize(step: StarterStep, scale = 2): HTMLElement {
   return h('div', { class: 'prize-art' },
     h('span', {}, img(itemSprite('clover'), scale), `+${step.clover}`),
-    step.patch ? h('span', {}, img(itemSprite('lucky'), scale), 'Clover patch') : null);
+    step.patch ? h('span', {}, img(itemSprite('patch'), scale), 'Carrot patch') : null);
 }
 
 /**
@@ -4752,7 +4922,7 @@ function openStarter(): void {
     ];
     if (!starterDone(pet)) out.push(h('p', { class: 'note', text: 'Two steps today, then a new one each day you visit. Anything you do early still counts.' }));
     out.push(h('div', { class: 'actions-col' },
-      starterDone(pet) ? button('See your next goals', 'btn primary', () => { close(); openLaterGoals(); }) : button('Ways to earn clover', 'btn', () => { close(); openCloverSheet(); }),
+      starterDone(pet) ? button('See your next goals', 'btn primary', () => { close(); openLaterGoals(); }) : button('Ways to earn carrots', 'btn', () => { close(); openCloverSheet(); }),
       button('Close', 'btn', close)));
     return out;
   });
@@ -4796,7 +4966,7 @@ function openLaterGoals(): void {
         ? h('ul', { class: 'list perks goals-list' }, ...rows)
         : h('p', { class: 'note', text: 'You’ve done them all. New goals come with updates.' }),
       rows.length ? h('p', { class: 'note', text: 'Claim one and the next opens. Anything you do early still counts.' }) : null,
-      h('div', { class: 'actions-col' }, button('Ways to earn clover', 'btn', () => { close(); openCloverSheet(); }), button('Close', 'btn', close)),
+      h('div', { class: 'actions-col' }, button('Ways to earn carrots', 'btn', () => { close(); openCloverSheet(); }), button('Close', 'btn', close)),
     ].filter((x): x is HTMLElement => !!x);
   });
 }
@@ -4815,8 +4985,8 @@ function openRate(): void {
     ];
     if (pet.supporter) rows.push(['Supporter', 'Thank you!', '+25% on everything']);
     return [
-      h('div', { class: 'eyebrow', text: 'Clover rate' }),
-      h('h2', { text: `${pct(r.total - 1)} clover` }),
+      h('div', { class: 'eyebrow', text: 'Carrot rate' }),
+      h('h2', { text: `${pct(r.total - 1)} carrots` }),
       h('ul', {}, ...rows.map(([name, sub, val]) =>
         h('li', {}, h('span', { class: 'txt' }, h('span', { class: 'nm', text: name }), h('span', { class: 'meta', text: sub })), h('span', { class: 'pr', text: val })))),
       h('p', { class: 'note', text: 'The rate boosts the daily gift, care, finds and friends. The garden and the yard pay the same whatever the rate.' }),
@@ -4906,8 +5076,8 @@ function renderHerPage(): void {
   // what she has from it now, and what the next level brings
   const now_ = bondPerks(bl.level), next = bondPerks(bl.level + 1);
   const brings = [
-    `+${Math.round((next.rate - now_.rate) * 100)}% more clover`,
-    ...(next.bonus ? [`a ${next.bonus} clover bonus`] : []),
+    `+${Math.round((next.rate - now_.rate) * 100)}% more carrots`,
+    ...(next.bonus ? [`a bonus of ${carrots(next.bonus)}`] : []),
     ...(next.unlocks.length ? [`the ${listOf(next.unlocks)} in the shop`] : []),
   ];
   const nextLine = `Level ${bl.level + 1} (${bondPct}% there) brings ${listOf(brings)}.`;
@@ -4918,7 +5088,7 @@ function renderHerPage(): void {
       h('span', { class: 'bond-level', text: `Level ${bl.level}` }),
       h('span', { class: 'bond-bar', role: 'meter', 'aria-label': `Bond, on the way to level ${bl.level + 1}`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': bondPct },
         h('span', { style: `width:${bondPct}%` })),
-      h('span', { class: 'perk', text: now_.rate ? `+${Math.round(now_.rate * 100)}% clover from care, gifts, finds and friends` : 'Look after her each day and it grows' }),
+      h('span', { class: 'perk', text: now_.rate ? `+${Math.round(now_.rate * 100)}% carrots from care, gifts, finds and friends` : 'Look after her each day and it grows' }),
       h('span', { class: 'meta', text: nextLine })));
 
   const tile = (label: string, sub: string, art: ItemArt, onClick: () => void) => {
@@ -4949,7 +5119,7 @@ function renderHerPage(): void {
   fillPage([
     profile,
     pageSection('Her things', `${met} of ${CRITTERS.length} visitors met`, things,
-      menuRow('Clover rate', `+${pct}% clover, from her bond, finds and best friends`, 'clover', () => openRate())),
+      menuRow('Carrot rate', `+${pct}% carrots, from her bond, finds and best friends`, 'clover', () => openRate())),
     pageSection('Settings', null, h('div', { class: 'menu' }, ...settingsRows)),
   ]);
 }
@@ -5072,7 +5242,7 @@ function confirmStartOver(): void {
     return [
       h('div', { class: 'eyebrow', text: 'Start over' }),
       h('h2', { text: `Say goodbye to ${name}?` }),
-      h('p', { text: `${name}, her burrow, clover, decor, outfits, garden, yard and journal will be gone for good, on every device. You'll adopt a new rabbit from the start. This can't be undone.` }),
+      h('p', { text: `${name}, her burrow, carrots, decor, outfits, garden, yard and journal will be gone for good, on every device. You'll adopt a new rabbit from the start. This can't be undone.` }),
       h('div', { class: 'field' }, h('label', { for: 'start-over-name', text: `Type ${name} to confirm` }), input),
       h('div', { class: 'actions-col' }, go, button('Keep her', 'btn', close)),
     ];
@@ -5119,7 +5289,7 @@ function openCollection(): void {
       const done = setComplete(have, set);
       const bonus = set.kind === 'permanent' ? '+5%' : '+2%';
       return [
-        h('h3', { class: 'set-name', text: `${set.name}${live.has(set.id) ? ' · on now' : ''} · ${done ? `complete, ${bonus} clover` : `finish for ${bonus} clover`}` }),
+        h('h3', { class: 'set-name', text: `${set.name}${live.has(set.id) ? ' · on now' : ''} · ${done ? `complete, ${bonus} carrots` : `finish for ${bonus} carrots`}` }),
         h('ul', { class: 'shelf' }, ...set.items.map((id) => {
           const c = COLLECTIBLES.find((x) => x.id === id)!;
           const k = have[c.id] ?? 0;
@@ -5132,7 +5302,7 @@ function openCollection(): void {
         })),
       ];
     }),
-    h('p', { class: 'note', text: `${pet.name} finds things while you're away, and during a seasonal event she mostly finds that event's things. A finished set raises your clover rate. Woodland keepsakes only come from visitors.` }),
+    h('p', { class: 'note', text: `${pet.name} finds things while you're away, and during a seasonal event she mostly finds that event's things. A finished set raises your carrot rate. Woodland keepsakes only come from visitors.` }),
     // the visitors' album: who's been, how often, and a hint for who hasn't
     h('h3', { class: 'set-name', text: `Visitors · ${CRITTERS.filter((c) => seen[c.id]).length} of ${CRITTERS.length} met` }),
     h('ul', { class: 'shelf album' }, ...CRITTERS.map((c) => {
@@ -5203,7 +5373,7 @@ function openVacation(): void {
     return [
       h('div', { class: 'eyebrow', text: 'Going away?' }),
       h('h2', { text: `Send ${pet.name} on holiday` }),
-      h('p', { text: "While she's away her needs pause, so she won't miss you. She won't find things or earn clover, and reminders stop, except one when she's home." }),
+      h('p', { text: "While she's away her needs pause, so she won't miss you. She won't find things or earn carrots, and reminders stop, except one when she's home." }),
       h('div', { class: 'choice-row' }, ...choices),
       h('p', { class: 'note', text: `You can bring her home early any time from ${pet.name}'s page, in the tab bar.` }),
       h('div', { class: 'actions-col' }, button('Not now', 'btn', close)),
@@ -5365,6 +5535,24 @@ function giveWelcomePieces(): void {
   if (added) saveBurrow();
 }
 
+/**
+ * Once, for a rabbit from before clover was renamed carrots (carrots.ts): the
+ * money is the same, only its name changed. Marked in her save before it
+ * shows, so it shows once on whichever device opens first. A rabbit adopted
+ * since starts marked (sim.ts newPet).
+ */
+function tellRename(): void {
+  if (!owesRenameNote(pet)) return;
+  markRenameNote(pet);
+  savePet();
+  openSheet((close) => [
+    h('div', { class: 'eyebrow', text: 'A new name' }),
+    h('h2', {}, img(itemSprite('clover'), 2), ` ${pet.clover.toLocaleString()}`),
+    h('p', { text: RENAME_NOTE }),
+    h('div', { class: 'actions-col' }, button('Got it', 'btn primary', close)),
+  ], { queue: true });
+}
+
 /** Each event's free item, once, for opening the game while it runs. */
 function handOutEventGifts(): void {
   for (const e of activeEvents(now(), tz)) {
@@ -5443,7 +5631,7 @@ function queueShowcase(): void {
 function publishShowcase(): void {
   if (!OR.user || !OR.capabilities.has('showcase.publish') || !pet) return;
   window.clearTimeout(showcaseTimer);
-  const d = buildShowcase(pet, burrow, pinsToShow());
+  const d = buildShowcase(pet, burrow, pinsToShow(), visitorsShown());
   const sig = showcaseSignature(d);
   if (sig === lastShowcaseSig && Date.now() - lastShowcaseAt < 20 * 60_000) return;
   lastShowcaseSig = sig;
@@ -5491,7 +5679,7 @@ async function openCarried(fromUuid: string, rabbit: string): Promise<void> {
   const r = await openGifts([g]);
   if (r.opened) {
     const info = giftInfo(g.kind);
-    toast(`${rabbit} brought you ${info ? info.name.replace(/^A /, 'a ') : 'a surprise'}!${r.clover ? ` +${r.clover} clover.` : ''}`);
+    toast(`${rabbit} brought you ${info ? info.name.replace(/^A /, 'a ') : 'a surprise'}!${r.clover ? ` +${carrots(r.clover)}.` : ''}`);
   }
   render();
 }
@@ -5516,7 +5704,7 @@ async function checkInbox(): Promise<void> {
     const open = button(gifts.length === 1 ? 'Open it' : `Open all ${gifts.length}`, 'btn primary', async () => {
       open.disabled = true;
       const { opened, clover } = await openGifts(gifts);
-      if (opened) toast(`${opened === 1 ? 'Gift opened.' : `${opened} gifts opened.`}${clover ? ` +${clover} clover.` : ''}`);
+      if (opened) toast(`${opened === 1 ? 'Gift opened.' : `${opened} gifts opened.`}${clover ? ` +${carrots(clover)}.` : ''}`);
       render();
       close();
     });
@@ -5598,10 +5786,13 @@ async function checkVisits(): Promise<void> {
       for (const v of fresh) note(`${v.from.username} came to visit.`, 'heart', `visitfrom:${v.from.uuid}`);
       window.setTimeout(() => {
         const who = fresh.length === 1 ? `${fresh[0]!.from.username} visited` : `${fresh.length} friends visited`;
-        toast(`${who}!${paid.clover ? ` +${paid.clover} clover.` : ''}`, () => play('gift'));
+        // a typed note's words show here, and are let go: never in her journal or notes
+        const said = fresh.length === 1 && fresh[0]!.note?.text ? ` “${fresh[0]!.note.text}”` : '';
+        toast(`${who}!${said}${paid.clover ? ` +${carrots(paid.clover)}.` : ''}`, () => play('gift'));
       }, 1200);
     }
   }
+  rememberNotes(visits);
   signGuestbookFrom(visits);
   visitTurns = guestTurns(visits, now(), tz);
   // who came in with this look goes without saying (the toast above names them)
@@ -5616,7 +5807,7 @@ function signGuestbookFrom(visits: VisitIn[]): void {
     const d = readShowcase(v.showcase);
     return {
       visitUuid: v.visitUuid, atMs: Date.parse(v.visitedAt) || now(), from: v.from.username,
-      rabbit: d?.name ?? v.from.username, care: k.care, ...(k.note ? { note: k.note } : {}), ...(k.stamp ? { stamp: k.stamp } : {}),
+      rabbit: d?.name ?? v.from.username, care: k.care, ...(k.note ? { note: k.note } : {}), ...(v.note ? { typed: true as const } : {}), ...(k.stamp ? { stamp: k.stamp } : {}),
       // how their rabbit looked, for the picture: the snapshot is only kept a week
       ...(d ? { look: { coat: d.coat, ears: d.ears, head: d.head, neck: d.neck } } : {}),
     };
@@ -5624,6 +5815,215 @@ function signGuestbookFrom(visits: VisitIn[]): void {
   if (next === journal) return;
   journal = { ...next, rev: journal.rev + 1 };
   queueJournal();
+  // the week's visitors on her corkboard
+  if (corkboardUp()) queueShowcase();
+}
+
+// ------------------------------------------------------------------ typed notes
+//
+// Notes in a visitor's own words (docs/proposals/visit-notes.md) live on the
+// server, which moderates them. Her guest book only marks one (`typed`); the
+// words are looked up when shown and kept in memory for the session, never
+// in her journal, her notes or her snapshot, so a delete, a report or a block
+// reaches every device.
+
+type TypedNote = { visitUuid: string; text: string; writtenAt: string };
+/** The words of typed notes on visits to her, by visit, as loaded this session. */
+const typedNotes = new Map<string, TypedNote>();
+/** Visits whose note the server has answered for this session, found or not. */
+const notesAsked = new Set<string>();
+/** The lookup under way, if one is: a second caller waits on it rather than going without. */
+let notesLoading: Promise<void> | null = null;
+/** When looking notes up last failed (0: it didn't): shown as "can't load", retried after a minute. */
+let notesFailedAt = 0;
+/** Her "friends can leave notes" setting, once the server's said. */
+let notesOpen: boolean | null = null;
+/** Bumped when any of the above changes, so the Friends page redraws. */
+let notesRev = 0;
+/** Typed notes she's reported on friends' corkboards: gone for her at once. */
+const hiddenSlips = new Set<string>();
+
+const canTypedNotes = (): boolean => !!OR.user && OR.capabilities.has('visits.notes');
+
+/** A typed note's words: the text; null once the server says there's none to show; undefined while unknown. */
+function typedText(visitUuid: string): string | null | undefined {
+  const n = typedNotes.get(visitUuid);
+  if (n) return n.text;
+  return notesAsked.has(visitUuid) ? null : undefined;
+}
+
+/** The inbox says, for each visit in it, what note there is to show. */
+function rememberNotes(visits: VisitIn[]): void {
+  if (!canTypedNotes()) return;
+  for (const v of visits) {
+    notesAsked.add(v.visitUuid);
+    if (v.note?.text) typedNotes.set(v.visitUuid, v.note);
+    else typedNotes.delete(v.visitUuid);
+  }
+  notesRev++;
+}
+
+function notesChanged(): void {
+  notesRev++;
+  friendsSig = '';
+  render();
+}
+
+/** Look up the words of the typed notes in her guest book not asked about yet, then redraw. */
+function loadNotes(): Promise<void> {
+  if (notesLoading) return notesLoading;
+  if (!canTypedNotes() || (notesFailedAt && Date.now() - notesFailedAt < 60_000)) return Promise.resolve();
+  const want = (journal.guestbook ?? []).filter((g) => g.typed && !notesAsked.has(g.visitUuid)).map((g) => g.visitUuid).slice(0, 60); // VISIT_NOTES_MAX
+  if (!want.length) return Promise.resolve();
+  notesLoading = (async () => {
+    try {
+      const got = await OR.visits.notes(want);
+      for (const u of want) {
+        notesAsked.add(u);
+        const n = got[u];
+        if (n) typedNotes.set(u, n);
+        else typedNotes.delete(u);
+      }
+      notesFailedAt = 0;
+      dropGonePins();
+    } catch {
+      notesFailedAt = Date.now();
+    } finally {
+      notesLoading = null;
+      notesChanged();
+    }
+  })();
+  return notesLoading;
+}
+
+/**
+ * Typed pins whose note is gone for good (deleted, reported, taken down, a
+ * block) come off her corkboard, so they don't hold a place. Not while her
+ * notes are off, or not known to be on: those come back when she turns them on.
+ */
+function dropGonePins(): void {
+  if (notesOpen !== true) return;
+  const book = journal.guestbook ?? [];
+  const pinned = journal.pinned ?? [];
+  const keep = pinned.filter((u) => !(book.find((g) => g.visitUuid === u)?.typed && typedText(u) === null));
+  if (keep.length === pinned.length) return;
+  journal = { ...journal, pinned: keep, rev: journal.rev + 1 };
+  queueJournal();
+  queueShowcase();
+}
+
+async function loadNoteSettings(): Promise<void> {
+  if (!OR.user || !OR.capabilities.has('visits.noteSettings') || notesOpen !== null) return;
+  try {
+    notesOpen = await OR.visits.noteSettings();
+    dropGonePins();
+    notesChanged();
+    void syncPins();
+  } catch { /* the setting waits for the next look */ }
+}
+
+/** While a pin is going to the server: syncPins waits its turn rather than race it. */
+let pinsBusy = false;
+
+/**
+ * Her typed pins as the server has them. A typed pin goes to the server
+ * first (it serves the words to friends), so where the two differ the server
+ * wins: a pin it dropped (the writer rewrote the note) comes off her
+ * corkboard, and one only it has (pinned on a device whose journal lost a
+ * merge) comes down there, so it doesn't hold one of the four places unseen.
+ * Only while her notes are known to be on: off, the server shows no pins.
+ */
+let pinsSyncing: Promise<void> | null = null;
+function syncPins(): Promise<void> {
+  pinsSyncing ??= syncPinsNow().finally(() => { pinsSyncing = null; });
+  return pinsSyncing;
+}
+
+async function syncPinsNow(): Promise<void> {
+  const me = OR.user?.uuid;
+  if (!me || pinsBusy || notesOpen !== true || !OR.capabilities.has('visits.pinnedNotes') || !OR.capabilities.has('visits.setPinned')) return;
+  let theirs: string[];
+  try {
+    theirs = (await OR.visits.pinnedNotes(me)).map((n) => n.visitUuid);
+  } catch { return; }
+  if (pinsBusy) return;
+  const book = journal.guestbook ?? [];
+  const mine = journal.pinned ?? [];
+  for (const u of theirs.filter((x) => !mine.includes(x))) await OR.visits.setPinned(u, false).catch(() => undefined);
+  const drop = new Set(mine.filter((u) => book.find((g) => g.visitUuid === u)?.typed && !theirs.includes(u)));
+  const keep = (journal.pinned ?? []).filter((u) => !drop.has(u));
+  if (keep.length === (journal.pinned ?? []).length) return;
+  journal = { ...journal, pinned: keep, rev: journal.rev + 1 };
+  queueJournal();
+  queueShowcase();
+  notesChanged();
+}
+
+async function setNotesOpen(open: boolean): Promise<void> {
+  try {
+    notesOpen = await OR.visits.setNotesOpen(open);
+  } catch {
+    play('nope');
+    toast("Couldn't change that just now.");
+    return;
+  }
+  play('flip');
+  toast(notesOpen ? 'Friends can leave notes again.' : 'Notes are off: friends sign with a stamp.');
+  // what shows changes both ways: ask again
+  notesAsked.clear();
+  typedNotes.clear();
+  queueShowcase();
+  notesChanged();
+  void loadNotes();
+}
+
+/** A typed note gone from her guest book (deleted or reported): off the corkboard too. */
+function forgetNote(visitUuid: string): void {
+  typedNotes.delete(visitUuid);
+  notesAsked.add(visitUuid);
+  if (journal.pinned?.includes(visitUuid)) {
+    journal = { ...journal, pinned: journal.pinned.filter((u) => u !== visitUuid), rev: journal.rev + 1 };
+    queueJournal();
+    queueShowcase();
+  }
+  notesChanged();
+}
+
+/** Why a report: the three reasons the platform takes. */
+function chooseReportReason(what: string, done: (reason: 'inappropriate' | 'spam' | 'other') => void): void {
+  openSheet((close) => [
+    h('div', { class: 'eyebrow', text: 'Report' }),
+    h('h2', { text: `What's wrong with ${what}?` }),
+    h('div', { class: 'menu' },
+      menuRow('Unkind or not OK', 'Mean, rude, or not for a cosy game', null, () => { close(); done('inappropriate'); }),
+      menuRow('Spam', 'Ads, links, or the same thing over and over', null, () => { close(); done('spam'); }),
+      menuRow('Something else', 'We\'ll take a look', null, () => { close(); done('other'); })),
+    h('div', { class: 'actions-col' }, button('Cancel', 'btn', close)),
+  ]);
+}
+
+/** A typed note's "⋯": delete it, or report it. Either way it's gone from her guest book at once. */
+function openNoteMenu(g: { visitUuid: string; rabbit: string; from: string }, text: string): void {
+  openSheet((close) => [
+    h('div', { class: 'eyebrow', text: 'Guest book' }),
+    h('h2', { text: `${g.rabbit}'s note` }),
+    h('p', { class: 'quote typed-note', text: `“${text}”` }),
+    h('div', { class: 'menu' },
+      menuRow('Delete', 'Take it out of her guest book and off the corkboard', null, () => {
+        close();
+        void OR.visits.deleteNote(g.visitUuid).then(() => { forgetNote(g.visitUuid); toast('Deleted.'); })
+          .catch(() => { play('nope'); toast("Couldn't delete that just now."); });
+      }),
+      menuRow('Report', `Tell OddsRabbit about ${g.from}'s note`, null, () => {
+        close();
+        chooseReportReason('this note', (reason) => {
+          void OR.visits.reportNote(g.visitUuid, reason).then(() => { forgetNote(g.visitUuid); toast("Reported, and gone from her guest book. Thanks for telling us."); })
+            .catch(() => { play('nope'); toast("Couldn't report that just now."); });
+        });
+      })),
+    h('p', { class: 'meta', text: `To stop ${g.from} visiting at all, block them on their OddsRabbit profile.` }),
+    h('div', { class: 'actions-col' }, button('Cancel', 'btn', close)),
+  ]);
 }
 
 function guestbookLine(): string {
@@ -5640,35 +6040,87 @@ function guestPicture(look: { coat?: string; ears?: string; head?: string | null
   const coat = (COATS as readonly string[]).includes(look?.coat ?? '') ? (look!.coat as Coat) : null;
   const ears = (EARS as readonly string[]).includes(look?.ears ?? '') ? (look!.ears as Ears) : 'long';
   const pic = coat ? img(rabbitSprite(coat, 'happy', 0, { head: look?.head ?? null, neck: look?.neck ?? null, ears }), 1) : img(itemSprite('heart'), 2);
-  const st = stamp ? itemSprite(stamp as ItemArt) : null;
+  const st = stamp ? itemSprite(stampArt(stamp) as ItemArt) : null;
   return h('span', { class: 'polaroid', 'aria-hidden': 'true' }, pic, st ? h('span', { class: 'stamp' }, img(st, fitScale(st, 16))) : null);
 }
 
 /** One signature in the guest book: their rabbit's picture and stamp, who, when, what they did, their note, and a pin. */
 function guestbookEntry(g: NonNullable<Journal['guestbook']>[number]): HTMLElement {
   const did = visitInfo(g.care)?.did;
-  const note = g.note && isNote(g.note) ? noteText(g.note, pet.name) : null;
+  const typed = g.typed ? typedText(g.visitUuid) : undefined;
+  const note = g.note && isNote(g.note) ? noteText(g.note, pet.name) : typeof typed === 'string' ? typed : null;
+  // a typed note we couldn't look up: say there is one; one the server left out is simply gone
+  const cantLoad = !note && !!g.typed && typed === undefined && !!notesFailedAt;
   const pinned = !!journal.pinned?.includes(g.visitUuid);
   let pin: HTMLButtonElement | null = null;
-  if (note) {
-    pin = button(pinned ? 'Pinned' : 'Pin', pinned ? 'btn small primary pin-btn' : 'btn small pin-btn', () => pinNote(g.visitUuid));
+  if (note || (pinned && g.typed)) {
+    pin = button(pinned ? 'Pinned' : 'Pin', pinned ? 'btn small primary pin-btn' : 'btn small pin-btn', () => void pinNote(g.visitUuid));
     pin.setAttribute('aria-pressed', String(pinned));
     pin.setAttribute('aria-label', pinned ? `Take ${g.rabbit}'s note off the corkboard` : `Pin ${g.rabbit}'s note to the corkboard`);
+  }
+  let more: HTMLButtonElement | null = null;
+  if (typeof typed === 'string' && OR.capabilities.has('visits.deleteNote')) {
+    more = h('button', { class: 'btn small more-btn', type: 'button', text: '⋯', 'aria-label': `More for ${g.rabbit}'s note` });
+    more.addEventListener('click', () => openNoteMenu(g, typed));
   }
   return h('li', { class: `sig${pinned ? ' pinned' : ''}` },
     guestPicture(g.look, g.stamp),
     h('span', { class: 'txt' },
       h('span', { class: 'nm', text: `${g.rabbit} (${g.from})` }),
       h('span', { class: 'meta', text: `${fmtDate(g.atMs)}${did ? ` · ${did}` : ''}` }),
-      note ? h('span', { class: 'quote', text: `“${note}”` }) : null),
-    pin);
+      note ? h('span', { class: `quote${typeof typed === 'string' ? ' typed-note' : ''}`, text: `“${note}”` })
+        : cantLoad ? h('span', { class: 'meta', text: `${g.rabbit} left a note (can't load it right now)` }) : null),
+    more || pin ? h('span', { class: 'sig-acts' }, more, pin) : null);
 }
 
-/** Pin a note to her corkboard, or take it down. Friends see what's pinned once the corkboard is up. */
-function pinNote(visitUuid: string): void {
+/**
+ * Pin a note to her corkboard, or take it down. Friends see what's pinned
+ * once the corkboard is up. A typed note's pin is the server's too (it serves
+ * the words, and tells the writer): ask it first, and only then change her
+ * corkboard, taking the pin that makes room down there first.
+ */
+async function pinNote(visitUuid: string, retried = false): Promise<void> {
+  if (pinsBusy) return;
+  const book = journal.guestbook ?? [];
+  const isTyped = (u: string | null) => !!u && !!book.find((g) => g.visitUuid === u)?.typed;
   const before = journal.pinned ?? [];
-  const pinned = togglePin(before, visitUuid);
+  const { next: pinned, evicted } = pinPlan(before, visitUuid);
   const pinning = pinned.includes(visitUuid);
+  if (isTyped(visitUuid) || isTyped(evicted)) {
+    // no note there any more is as good as unpinned
+    const gone = (e: unknown) => { if (errCode(e) !== 'visits/note-not-allowed') throw e; };
+    let tookDown: string | null = null;
+    let failed: unknown = null;
+    pinsBusy = true;
+    try {
+      if (!OR.capabilities.has('visits.setPinned')) throw new Error('no pins here');
+      if (evicted && isTyped(evicted)) { await OR.visits.setPinned(evicted, false).catch(gone); tookDown = evicted; }
+      if (isTyped(visitUuid)) {
+        if (pinning) await OR.visits.setPinned(visitUuid, true);
+        else await OR.visits.setPinned(visitUuid, false).catch(gone);
+      }
+    } catch (e) {
+      failed = e;
+      // the pin that came down to make room goes back up, so her board and the server's still agree
+      if (tookDown) await OR.visits.setPinned(tookDown, true).catch(() => undefined);
+    } finally {
+      pinsBusy = false;
+    }
+    if (failed) {
+      const refused = errCode(failed) === 'visits/note-not-allowed';
+      // a note that's still there was refused for room: the server's board may
+      // hold pins this device doesn't know about. Tidy those up and try once more.
+      const full = refused && pinning && typeof typedText(visitUuid) === 'string';
+      if (full && !retried) {
+        await syncPins();
+        return pinNote(visitUuid, true);
+      }
+      play('nope');
+      toast(full ? 'The corkboard is full. Take a note down and try again.'
+        : refused ? "That note can't go on the corkboard any more." : "Couldn't do that just now.");
+      return;
+    }
+  }
   journal = { ...journal, pinned, rev: journal.rev + 1 };
   queueJournal();
   play('flip');
@@ -5686,31 +6138,66 @@ const corkboardUp = (): boolean => burrow.items.some((i) => i.id === 'corkboard'
 function pinsToShow(): PinShow[] {
   if (!corkboardUp()) return [];
   const book = journal.guestbook ?? [];
-  return (journal.pinned ?? []).map((u) => book.find((g) => g.visitUuid === u)).flatMap((g) => {
-    if (!g?.note || !isNote(g.note)) return [];
+  return (journal.pinned ?? []).map((u) => book.find((g) => g.visitUuid === u)).flatMap((g): PinShow[] => {
+    if (!g) return [];
     const c = (COATS as readonly string[]).includes(g.look?.coat ?? '') ? (g.look!.coat as Coat) : undefined;
-    return [{ r: g.rabbit.slice(0, 16), n: g.note, ...(g.stamp ? { s: g.stamp } : {}), ...(c ? { c } : {}) }];
+    const rest = { r: g.rabbit.slice(0, 16), ...(g.stamp ? { s: g.stamp } : {}), ...(c ? { c } : {}) };
+    if (g.note && isNote(g.note)) return [{ ...rest, n: g.note }];
+    // a typed note: only its visit, the server serves the words to friends
+    if (g.typed) return [{ ...rest, v: g.visitUuid }];
+    return [];
   });
 }
 
-/** A corkboard's notes, hers or a friend's: each with the visitor's rabbit and stamp, on the board's cover. */
-function openCorkboard(title: string, pins: { rabbit: string; text: string; stamp?: string; look?: { coat?: string } }[], cover: string, empty: string): void {
+/** The week's visitors on her corkboard, as coats and stamps: only once it's up. */
+const visitorsShown = (): VisitorShow[] => (corkboardUp() ? visitorsToShow(journal.guestbook ?? [], now()) : []);
+
+/** `missing`: a typed note that couldn't be loaded; `text` says so, unquoted. */
+interface Slip { rabbit: string; text: string; typed?: boolean; missing?: boolean; stamp?: string; look?: { coat?: string }; report?: (close: () => void) => void }
+
+/**
+ * A corkboard's notes, hers or a friend's: each with the visitor's rabbit and
+ * stamp, on the board's cover; then the week's visitors, as coats and stamps.
+ */
+function openCorkboard(title: string, pins: Slip[], cover: string, empty: string, visitors: VisitorShow[] = []): void {
   openSheet((close) => [
     h('div', { class: 'eyebrow', text: 'Corkboard' }),
     h('h2', { text: title }),
     pins.length
-      ? h('ul', { class: `cork cover-${cover}` }, ...pins.map((p, i) => h('li', { class: `slip slip-${i % 4}` },
-        guestPicture(p.look, p.stamp), h('span', { class: 'txt' }, h('span', { class: 'quote', text: `“${p.text}”` }), h('span', { class: 'meta', text: p.rabbit })))))
+      ? h('ul', { class: `cork cover-${cover}` }, ...pins.map((p, i) => {
+        const report = p.report ? h('button', { class: 'slip-report', type: 'button', text: 'Report', 'aria-label': `Report ${p.rabbit}'s note` }) : null;
+        if (report) report.addEventListener('click', () => p.report!(close));
+        return h('li', { class: `slip slip-${i % 4}` },
+          guestPicture(p.look, p.stamp),
+          h('span', { class: 'txt' },
+            p.missing ? h('span', { class: 'meta', text: p.text }) : h('span', { class: `quote${p.typed ? ' typed-note' : ''}`, text: `“${p.text}”` }),
+            h('span', { class: 'meta', text: p.rabbit }), report));
+      }))
       : h('p', { text: empty }),
+    ...(visitors.length ? [h('div', { class: 'cork-visitors' },
+      h('div', { class: 'pick-label', text: 'Visitors this week' }),
+      h('div', { class: 'visitor-row', role: 'img', 'aria-label': `${visitors.length} ${visitors.length === 1 ? 'visitor' : 'visitors'} this week` },
+        ...visitors.map((v) => guestPicture(v.c ? { coat: v.c } : undefined, v.s))))] : []),
     h('div', { class: 'actions-col' }, button('OK', 'btn', close)),
   ]);
 }
 
-function openOwnCorkboard(): void {
+async function openOwnCorkboard(): Promise<void> {
+  // what the server has pinned can differ (a rewritten note, another device): settle that first
+  await loadNoteSettings();
+  await Promise.all([syncPins(), loadNotes()]);
   const book = journal.guestbook ?? [];
-  const pins = (journal.pinned ?? []).map((u) => book.find((g) => g.visitUuid === u)).flatMap((g) =>
-    g?.note && isNote(g.note) ? [{ rabbit: g.rabbit, text: noteText(g.note, pet.name), ...(g.stamp ? { stamp: g.stamp } : {}), ...(g.look ? { look: g.look } : {}) }] : []);
-  openCorkboard(`${pet.name}'s corkboard`, pins, coverOf(pet), 'Nothing pinned yet. In the guest book (on the Friends tab), pin up to four notes friends left: anyone who visits can read them here.');
+  const entries = (journal.pinned ?? []).map((u) => book.find((g) => g.visitUuid === u)).filter((g): g is (typeof book)[number] => !!g);
+  const pins = entries.flatMap((g): Slip[] => {
+    const typed = g.typed ? typedText(g.visitUuid) : null;
+    const old = g.note && isNote(g.note) ? noteText(g.note, pet.name) : null;
+    const look = { ...(g.stamp ? { stamp: g.stamp } : {}), ...(g.look ? { look: g.look } : {}) };
+    if (old || typed) return [{ rabbit: g.rabbit, text: (old ?? typed)!, ...(!old && typed ? { typed: true } : {}), ...look }];
+    // couldn't load it (offline, or a minute's wait after a failed look): say there's one, as the guest book does
+    if (g.typed && typed === undefined) return [{ rabbit: g.rabbit, text: "A note (can't load it right now)", typed: true, missing: true, ...look }];
+    return [];
+  });
+  openCorkboard(`${pet.name}'s corkboard`, pins, coverOf(pet), 'Nothing pinned yet. In the guest book (on the Friends tab), pin up to four notes friends left: anyone who visits can read them here.', visitorsShown());
 }
 
 /** The guest book's covers: buy one with clover, or swap to one she has. */
@@ -5741,51 +6228,56 @@ function openCovers(): void {
   });
 }
 
-/** Writing a note for a friend's guest book: an opener, what it's about, and what to say, with a preview. */
-function openComposer(d: ShowcaseData, current: string | null, done: (code: string | null) => void): void {
-  const subjects = subjectsFor(d);
-  const ph: Phrase = phraseOf(current) ?? { o: 0, s: subjects[0] ?? 0, p: 0 };
+/**
+ * Writing a note for a friend's guest book, in her own words. `send` gets the
+ * text: it resolves null when that's done (the sheet closes), or a line to
+ * show (a refusal, with the text kept to edit). Plain text, 100 characters.
+ */
+function openNoteSheet(o: { name: string; text: string; error?: string; action: string; send: (text: string) => Promise<string | null> | string | null; clear?: () => void }): void {
+  let field: HTMLTextAreaElement | null = null;
   openSheet((close) => {
-    const preview = h('p', { class: 'note-preview', 'aria-live': 'polite' });
-    const rows: { key: keyof Phrase; btns: { i: number; b: HTMLButtonElement }[] }[] = [];
-    // updated in place, so each row keeps where it's scrolled to
+    const area = h('textarea', {
+      class: 'note-field', rows: 3, maxlength: NOTE_MAX, enterkeyhint: 'send', autocapitalize: 'sentences',
+      'aria-label': `Your note for ${o.name}`, placeholder: `Say something to ${o.name}…`,
+    }) as HTMLTextAreaElement;
+    area.value = o.text;
+    field = area;
+    const count = h('span', { class: 'note-count', 'aria-live': 'polite' });
+    const err = h('p', { class: 'note-error', role: 'alert', hidden: !o.error, text: o.error ?? '' });
+    const go = button(o.action, 'btn primary', () => void submit());
     const sync = () => {
-      preview.textContent = `“${noteText(phraseCode(ph), d.name)}”`;
-      for (const r of rows) for (const { i, b } of r.btns) b.setAttribute('aria-pressed', String(ph[r.key] === i));
+      const n = [...area.value].length;
+      count.textContent = `${n}/${NOTE_MAX}`;
+      go.disabled = !area.value.trim();
     };
-    const row = (label: string, opts: { i: number; text: string }[], key: keyof Phrase) => {
-      const btns = opts.map((o) => {
-        const b = h('button', { class: 'note-chip', type: 'button', text: o.text });
-        b.addEventListener('click', () => { ph[key] = o.i; play('flip'); sync(); });
-        return { i: o.i, b };
-      });
-      rows.push({ key, btns });
-      return h('div', { class: 'compose-row' }, h('div', { class: 'pick-label', text: label }),
-        h('div', { class: 'note-chips', role: 'group', 'aria-label': label }, ...btns.map((x) => x.b)));
-    };
-    const shuffle = button('Surprise me', 'btn small', () => {
-      ph.o = Math.floor(Math.random() * OPENERS.length);
-      ph.s = subjects[Math.floor(Math.random() * subjects.length)] ?? 0;
-      ph.p = Math.floor(Math.random() * PRAISE.length);
-      play('flip');
+    async function submit(): Promise<void> {
+      const text = area.value.replace(/\s+/g, ' ').trim();
+      if (!text || go.disabled) return;
+      go.disabled = true;
+      const problem = await o.send(text);
+      if (problem === null) { close(); return; }
+      err.textContent = problem;
+      err.hidden = false;
+      play('nope');
       sync();
-      for (const r of rows) r.btns.find((x) => x.i === ph[r.key])?.b.scrollIntoView({ block: 'nearest', inline: 'center' });
-    });
-    const kids = [
-      h('div', { class: 'eyebrow', text: `${d.name}'s guest book` }),
-      h('h2', { text: 'Write a note' }),
-      preview,
-      row('Start', OPENERS.map((t, i) => ({ i, text: t ? t.replace('{name}', d.name) : '(none)' })), 'o'),
-      row('About', subjects.map((i) => ({ i, text: subjectText(i, d.name) ?? '' })), 's'),
-      row('Say', PRAISE.map((t, i) => ({ i, text: t })), 'p'),
-      h('div', { class: 'actions-col' },
-        button('Sign with this', 'btn primary', () => { done(phraseCode(ph)); close(); }),
-        shuffle,
-        button(current ? 'No note' : 'Not now', 'btn', () => { if (current) done(null); close(); })),
-    ];
+    }
+    area.addEventListener('input', () => { err.hidden = true; sync(); });
+    // Enter sends (the keyboard says so); there are no line breaks in a note
+    area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); } });
     sync();
-    return kids;
+    return [
+      h('div', { class: 'eyebrow', text: `${o.name}'s guest book` }),
+      h('h2', { text: 'Write a note' }),
+      err,
+      h('label', { class: 'note-label' }, area, count),
+      h('p', { class: 'meta', text: `${o.name} might pin it to their corkboard, where their friends can read it. Be kind!` }),
+      h('div', { class: 'actions-col' },
+        go,
+        o.clear ? button('No note', 'btn', () => { o.clear!(); close(); }) : null,
+        button('Cancel', 'btn', close)),
+    ];
   });
+  window.setTimeout(() => { field?.focus(); field?.setSelectionRange(field.value.length, field.value.length); }, 50);
 }
 
 /** Her stamp, the one she signs friends' guest books with: the free ones and anything she's collected. */
@@ -5795,7 +6287,7 @@ function openStamps(current: string, done: (id: string) => void): void {
     h('h2', { text: 'Sign with…' }),
     h('p', { class: 'note', text: 'Every find and keepsake she collects is a stamp you can sign with.' }),
     h('div', { class: 'stamp-grid', role: 'group', 'aria-label': 'Stamps' }, ...stampsFor(pet).map((id) => {
-      const sp = itemSprite(id as ItemArt);
+      const sp = itemSprite(stampArt(id) as ItemArt);
       const b = h('button', { class: 'stamp-btn', type: 'button', 'aria-pressed': String(id === current), 'aria-label': id }, img(sp, fitScale(sp, 28)));
       b.addEventListener('click', () => { done(id); close(); });
       return b;
@@ -5806,9 +6298,10 @@ function openStamps(current: string, done: (id: string) => void): void {
 
 function visitLine(v: VisitIn, name: string): string {
   const info = visitInfo(v.kind);
-  const note = readKind(v.kind).note;
+  const old = readKind(v.kind).note;
+  const said = typedText(v.visitUuid) ?? (old ? noteText(old, pet.name) : null);
   // kept short for the one-line line: who they are in full is in the guest book
-  return `${name} ${info ? info.did : 'came to visit'}.${note ? ` “${noteText(note, pet.name)}”` : ''}`;
+  return `${name} ${info ? info.did : 'came to visit'}.${said ? ` “${said}”` : ''}`;
 }
 
 function greetGuest(i: number): void {
@@ -5939,6 +6432,25 @@ async function bringGift(f: Friend, g: GiftPick): Promise<boolean> {
   return true;
 }
 
+/** The UTC day of a moment, as the platform counts visits. */
+const utcDayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** Today's visit to a friend from this device (UTC day): its uuid, and whether a note went on it. */
+function todaysVisit(friendUuid: string): { v: string; noted?: true } | null {
+  const t = settings.visitsToday;
+  return t && t.day === utcDayOf(now()) ? t.by[friendUuid] ?? null : null;
+}
+
+function rememberVisit(friendUuid: string, visitUuid: string, noted: boolean): void {
+  const day = utcDayOf(now());
+  const by = settings.visitsToday?.day === day ? settings.visitsToday.by : {};
+  settings.visitsToday = { day, by: { ...by, [friendUuid]: { v: visitUuid, ...(noted ? { noted: true as const } : {}) } } };
+  saveSettings();
+}
+
+/** Her own notes' words this session, by visit, to show back. Never saved. */
+const myNotes = new Map<string, string>();
+
 /** A friend's burrow, read-only: their room, their rabbit, pottering about. */
 /** `onLeave`: after coming back home, as the Friends page does to see what changed. */
 function visitFriend(f: Friend, onLeave?: () => void): void {
@@ -5971,7 +6483,10 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
   // shows up in their burrow as you, and pays you a little.
   const canVisit = OR.capabilities.has('visits.record');
   let pick: VisitKind = hint?.kind ?? 'pat';
-  let pickedNote: string | null = null;
+  // a note in her own words (visit-notes.md): written here, sent after the visit lands
+  const canNote = !!OR.user && OR.capabilities.has('visits.writeNote');
+  let draft: string | null = null;
+  let gate: { ok: boolean; reason?: string } | null = null;
   let stamp = settings.stamp && stampsFor(pet).includes(settings.stamp) ? settings.stamp : 'heart';
   const NEED_WORD: Record<VisitKind, string> = { pat: '+ joy', snack: '+ food', brush: '+ clean' };
   const care = VISIT_KINDS.map((k) => {
@@ -5982,8 +6497,77 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
     b.addEventListener('click', () => { pick = k; play('flip'); sync(); });
     return b;
   });
-  const noteBtn = h('button', { class: 'note-chip write', type: 'button' });
-  noteBtn.addEventListener('click', () => openComposer(d, pickedNote, (code) => { pickedNote = code; sync(); }));
+  const noteBtn = h('button', { class: 'note-chip write', type: 'button', hidden: true });
+  noteBtn.addEventListener('click', () => openNoteSheet({
+    name: d.name, text: draft ?? '', action: 'Sign with this',
+    send: (t) => { draft = t; play('flip'); sync(); return null; },
+    ...(draft ? { clear: () => { draft = null; sync(); } } : {}),
+  }));
+  // why there's no note button, when the platform says so; nothing on a host without notes
+  const NOTE_GATE: Record<string, string> = {
+    closed: `${d.name} isn't taking notes right now. Sign with your stamp.`,
+    'not-mutual': 'Follow each other to leave notes.',
+    unverified: 'Verify your email to leave notes.',
+  };
+  const noteLine = h('p', { class: 'meta note-gate', hidden: true });
+  // after the visit: the note on it (edit, delete), or one to write
+  const noteAfter = h('div', { class: 'note-after', hidden: true });
+  if (canNote) void OR.visits.canWriteNote(f.uuid).then((r) => { gate = r; sync(); });
+  function syncNote(): void {
+    const ok = !!gate?.ok;
+    noteBtn.hidden = !ok;
+    if (!ok) draft = null;
+    const why = gate && !gate.ok ? NOTE_GATE[gate.reason ?? ''] ?? '' : '';
+    noteLine.textContent = why;
+    noteLine.hidden = !why || done;
+    const mine = todaysVisit(f.uuid);
+    noteAfter.replaceChildren();
+    noteAfter.hidden = !(done && canNote && mine && (mine.noted || ok));
+    if (noteAfter.hidden || !mine) return;
+    if (mine.noted) {
+      const said = myNotes.get(mine.v);
+      noteAfter.append(
+        h('span', { class: 'txt' }, h('b', { text: 'You left a note' }), said ? h('span', { class: 'quote typed-note', text: `“${said}”` }) : null),
+        ...(ok ? [button('Edit', 'btn small', () => writeNote(mine.v, said ?? ''))] : []),
+        button('Delete', 'btn small', () => void deleteNote(mine.v)));
+    } else {
+      noteAfter.append(h('span', { class: 'txt' }, h('b', { text: `Leave ${d.name} a note?` })), button('Write a note…', 'btn small', () => writeNote(mine.v, '')));
+    }
+  }
+  const writeNote = (visitUuid: string, text: string, error?: string) =>
+    openNoteSheet({ name: d.name, text, action: 'Send', ...(error ? { error } : {}), send: (t) => sendNote(visitUuid, t) });
+  /** Send her note on today's visit. Null when it's in; otherwise a line to show by the text, which is kept. */
+  async function sendNote(visitUuid: string, text: string, quiet = false): Promise<string | null> {
+    try {
+      const n = await OR.visits.writeNote({ visitUuid, text });
+      myNotes.set(visitUuid, n.text);
+      rememberVisit(f.uuid, visitUuid, true);
+      if (!quiet) { play('pet'); toast(`Your note's in ${d.name}'s guest book.`); }
+      syncNote();
+      return null;
+    } catch (e) {
+      const c = errCode(e);
+      if (c === 'visits/note-refused') return String((e as { message?: unknown })?.message || "That note can't go in. Try saying it another way.");
+      if (c === 'visits/invalid') return `A note is 1 to ${NOTE_MAX} characters.`;
+      if (c === 'visits/rate-limited') return "That's all the tries for today. Your visit still counts.";
+      if (c === 'visits/notes-closed') { gate = { ok: false, reason: 'closed' }; syncNote(); return `${d.name} isn't taking notes right now.`; }
+      if (c === 'visits/note-not-allowed') return "That note can't be sent. Your visit still counts.";
+      return "Couldn't send it just now. Try again in a moment.";
+    }
+  }
+  async function deleteNote(visitUuid: string): Promise<void> {
+    try {
+      await OR.visits.deleteNote(visitUuid);
+    } catch {
+      play('nope');
+      toast("Couldn't delete it just now.");
+      return;
+    }
+    myNotes.delete(visitUuid);
+    rememberVisit(f.uuid, visitUuid, false);
+    toast('Your note is gone.');
+    syncNote();
+  }
   const stampBtn = h('button', { class: 'stamp-chip', type: 'button' });
   stampBtn.addEventListener('click', () => openStamps(stamp, (id) => { stamp = id; settings.stamp = id; saveSettings(); sync(); }));
   // A gift comes along on the visit: something from her pantry, a warm hello, or a spare find (theirs to finish a set first).
@@ -6007,14 +6591,16 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
   let done = false;
   function sync(): void {
     care.forEach((b, i) => b.setAttribute('aria-pressed', String(VISIT_KINDS[i] === pick)));
-    noteBtn.textContent = pickedNote ? `“${noteText(pickedNote, d.name)}”` : 'Write a note…';
-    noteBtn.setAttribute('aria-pressed', String(!!pickedNote));
-    const sp = itemSprite(stamp as ItemArt);
+    noteBtn.textContent = draft ? `“${draft}”` : 'Write a note…';
+    noteBtn.classList.toggle('typed-note', !!draft);
+    noteBtn.setAttribute('aria-pressed', String(!!draft));
+    syncNote();
+    const sp = itemSprite(stampArt(stamp) as ItemArt);
     stampBtn.replaceChildren(img(sp, fitScale(sp, 22)));
     stampBtn.setAttribute('aria-label', 'Your stamp. Change it');
     giftChips.forEach((b, i) => b.setAttribute('aria-pressed', String(giftPicks[i] === pickedGift)));
     if (done) return;
-    go.textContent = `${DO[pick](d.name)}${pickedGift ? ' + gift' : ''}${paidVisitsLeft() ? ` · +${visitPay(pet)} clover` : ''}`;
+    go.textContent = `${DO[pick](d.name)}${pickedGift ? ' + gift' : ''}${paidVisitsLeft() ? ` · +${carrots(visitPay(pet))}` : ''}`;
   }
   sync();
   const careBox = h('div', { class: 'visit-pick' },
@@ -6022,7 +6608,8 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
     h('div', { class: 'actions visit-care', role: 'group', 'aria-label': 'Care' }, ...care),
     ...(giftChips.length ? [giftLine, giftBox] : []),
     h('div', { class: 'pick-label' }, 'Sign her guest book · ', h('em', { text: 'optional' })),
-    h('div', { class: 'note-row' }, stampBtn, noteBtn));
+    h('div', { class: 'note-row' }, stampBtn, noteBtn),
+    noteLine);
   const visited = (line = `You've visited ${d.name} today.`) => {
     done = true;
     for (const b of [...care, noteBtn, stampBtn, ...giftChips]) b.disabled = true;
@@ -6030,14 +6617,16 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
     go.disabled = true;
     go.textContent = 'Visited today';
     setLine(moodline, line);
+    syncNote();
   };
   if (canVisit) void OR.visits.sentToday().then((s) => { if (s.includes(f.uuid) && !done) visited(); }).catch(() => undefined);
   async function doVisit(): Promise<void> {
     if (done) return;
     const k = pick;
     go.disabled = true;
+    let visitUuid: string;
     try {
-      await OR.visits.record({ toUserUuid: f.uuid, kind: visitKind(k, pickedNote, stamp) });
+      ({ visitUuid } = await OR.visits.record({ toUserUuid: f.uuid, kind: visitKind(k, null, stamp) }));
     } catch (e) {
       const c = errCode(e);
       play('nope');
@@ -6055,11 +6644,16 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
     sc.react('happy', performance.now());
     play('pet');
     haptic('success');
-    const noted = !!pickedNote;
+    rememberVisit(f.uuid, visitUuid, false);
+    // the note goes after the visit: if it's refused, the visit (and the carrots) still stand
+    const written = draft;
+    const problem = written ? await sendNote(visitUuid, written, true) : null;
+    const noted = !!written && problem === null;
+    if (written && problem !== null) window.setTimeout(() => writeNote(visitUuid, written, problem), 400);
     const brought = pickedGift ? await bringGift(f, pickedGift) : false;
     const extras = [brought ? 'your gift' : '', noted ? 'your note' : ''].filter(Boolean).join(' and ');
     visited(`${VISIT_INFO[k].line(d.name)} ${f.username} will see your rabbit in their burrow${extras ? `, with ${extras}` : ''}.`);
-    if (r.clover) toast(`+${r.clover} clover.`);
+    if (r.clover) toast(`+${carrots(r.clover)}.`);
     note(`Visited ${d.name} and ${VISIT_INFO[k].did}.`, 'heart', `visitcare:${f.uuid}`);
     goal('friend');
     render();
@@ -6108,12 +6702,39 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
   if (meters) stage.append(meters);
   // their corkboard: the notes they've pinned from their guest book
   const theirPins = d.items.some((i) => i.id === 'corkboard') ? d.pinned ?? [] : [];
-  const readTheirs = () => openCorkboard(`${d.name}'s corkboard`, theirPins.map((p) => ({ rabbit: p.r, text: noteText(p.n, d.name), ...(p.s ? { stamp: p.s } : {}), ...(p.c ? { look: { coat: p.c } } : {}) })),
-    d.cover ?? 'classic', `Nothing pinned up yet. Leave ${d.name} a note and it might end up here.`);
-  const corkRow = theirPins.length ? h('button', { class: 'also-gift cork-row', type: 'button' }, img(itemSprite('corkboard'), 2),
-    h('span', { class: 'txt' }, h('b', { text: 'Their corkboard' }), h('span', { class: 'sub', text: `${theirPins.length} ${theirPins.length === 1 ? 'note' : 'notes'} from their guest book` })),
+  const theirVisitors = d.items.some((i) => i.id === 'corkboard') ? d.visitors ?? [] : [];
+  // typed pins carry only their visit: the words come from the server, which leaves out what this viewer shouldn't see
+  const readTheirs = async () => {
+    const words = new Map<string, string>();
+    if (theirPins.some((p) => p.v) && OR.capabilities.has('visits.pinnedNotes')) {
+      try {
+        for (const n of await OR.visits.pinnedNotes(f.uuid)) words.set(n.visitUuid, n.text);
+      } catch { /* the old notes still show */ }
+    }
+    const canReport = OR.capabilities.has('visits.reportNote');
+    const slips = theirPins.flatMap((p): Slip[] => {
+      const text = p.n ? noteText(p.n, d.name) : p.v && !hiddenSlips.has(p.v) ? words.get(p.v) : undefined;
+      if (!text) return [];
+      const v = p.v;
+      return [{
+        rabbit: p.r, text, ...(v ? { typed: true } : {}), ...(p.s ? { stamp: p.s } : {}), ...(p.c ? { look: { coat: p.c } } : {}),
+        ...(v && canReport ? { report: (close: () => void) => chooseReportReason(`${p.r}'s note`, (reason) => {
+          void OR.visits.reportNote(v, reason).then(() => {
+            hiddenSlips.add(v);
+            close();
+            toast("Reported. You won't see it again. Thanks for telling us.");
+            void readTheirs();
+          }).catch(() => { play('nope'); toast("Couldn't report that just now."); });
+        }) } : {}),
+      }];
+    });
+    openCorkboard(`${d.name}'s corkboard`, slips, d.cover ?? 'classic', `Nothing pinned up yet. Leave ${d.name} a note and it might end up here.`, theirVisitors);
+  };
+  const corkRow = theirPins.length || theirVisitors.length ? h('button', { class: 'also-gift cork-row', type: 'button' }, img(itemSprite('corkboard'), 2),
+    h('span', { class: 'txt' }, h('b', { text: 'Their corkboard' }), h('span', { class: 'sub', text: theirPins.length
+      ? `${theirPins.length} ${theirPins.length === 1 ? 'note' : 'notes'} from their guest book` : "Who's been by this week" })),
     h('span', { class: 'go', 'aria-hidden': 'true', text: '›' })) : null;
-  corkRow?.addEventListener('click', readTheirs);
+  corkRow?.addEventListener('click', () => void readTheirs());
   const wrap = h('div', { class: 'visit', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Visiting ${d.name}` },
     h('header', { class: 'visit-top' },
       h('div', { class: 'who' }, title, h('div', { class: 'sub', text: `${f.username} · ${d.daysVisited} days · Bond ${d.bondLevel}` }))),
@@ -6124,6 +6745,7 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
       areaTabs,
       canVisit && !holiday ? careBox : null,
       h('div', { class: 'row2' }, back, canVisit && !holiday ? go : null),
+      canVisit && !holiday ? noteAfter : null,
       corkRow,
       giftRow));
   document.body.append(wrap);
@@ -6171,7 +6793,7 @@ function visitFriend(f: Friend, onLeave?: () => void): void {
     const p = sc.toRoom(((e.clientX - r.left) / r.width) * canvas.width, ((e.clientY - r.top) / r.height) * canvas.height);
     const b = sc.rabbitBox();
     if (!holiday && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { sc.react('happy', performance.now()); play('pet'); return; }
-    if (view !== 'garden' && sc.hitTest(guestRooms[view] ?? guestRooms.main!, p.x, p.y)?.id === 'corkboard') readTheirs();
+    if (view !== 'garden' && sc.hitTest(guestRooms[view] ?? guestRooms.main!, p.x, p.y)?.id === 'corkboard') void readTheirs();
   });
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.scrim')) leave(); };
   document.addEventListener('keydown', onKey);
@@ -6284,9 +6906,9 @@ function friendPerks(): HTMLElement {
   const rows: [Node, string, string][] = [
     [img(rabbitSprite(other, 'happy'), 1), 'Guests in your burrow', `Their rabbit hops in and plays with ${pet.name} for about an hour.`],
     [art('carrot'), `Help looking after ${pet.name}`, 'Friends can pat, feed or brush her when they visit.'],
-    [art('clover'), 'Clover both ways', `${pay} clover when you visit a friend, and ${pay} when one visits you. The first ${FRIEND_CLOVER.paidPerDay} of each a day pay.`],
-    [art('heart'), 'Best friends boost everything', `Visit back and forth for ${FRIEND_CLOVER.bestFriendPoints} days: +${Math.round(RATE.bestFriend * 100)}% clover from care, finds and her daily gift, for each of up to ${FRIEND_CLOVER.maxBestFriends}.`],
-    [art('gift'), 'Friend bonuses', `${Number(firstC).toLocaleString()} clover when you and ${firstN} friends have visited each other, up to ${Number(lastC).toLocaleString()} at ${lastN}.`],
+    [art('clover'), 'Carrots both ways', `${carrots(pay)} when you visit a friend, and ${pay} when one visits you. The first ${FRIEND_CLOVER.paidPerDay} of each a day pay.`],
+    [art('heart'), 'Best friends boost everything', `Visit back and forth for ${FRIEND_CLOVER.bestFriendPoints} days: +${Math.round(RATE.bestFriend * 100)}% carrots from care, finds and her daily gift, for each of up to ${FRIEND_CLOVER.maxBestFriends}.`],
+    [art('gift'), 'Friend bonuses', `${carrots(Number(firstC))} when you and ${firstN} friends have visited each other, up to ${Number(lastC).toLocaleString()} at ${lastN}.`],
     [art('strawberry'), 'Swap spare finds', 'Send finds you have two of to friends who are still missing them.'],
   ];
   return h('ul', { class: 'list perks' }, ...rows.map(([icon, nm, sub], i) =>
@@ -6425,6 +7047,9 @@ function renderFriendsPage(): void {
   const book = journal.guestbook ?? [];
   const unread = unreadGuestbook();
   const day = dayKey(n, tz, DAY_ROLLOVER_HOUR);
+  // typed notes' words, for the guest book and the newest-note line (each asks once)
+  if (book.some((g) => g.typed)) void loadNotes();
+  if (friendsView === 'book') void loadNoteSettings();
   const points = (uuid: string) => pet.friends?.[uuid]?.points ?? 0;
   const cameBy = (uuid: string) => pet.friends?.[uuid]?.in === day || visitTurns.some((t) => t.visit.from.uuid === uuid);
   const sig = [
@@ -6434,7 +7059,7 @@ function renderFriendsPage(): void {
     // their needs wear down: look again every ten minutes
     Math.floor(n / 600_000), day,
     c ? `${c.friends?.map((f) => `${f.uuid}:${points(f.uuid)}:${cameBy(f.uuid)}`).join() ?? 'loading'}|${c.failed}|${[...c.giftSent].join()}|${[...c.visited].join()}` : 'none',
-    book.length, recentVisitors().length, (journal.pinned ?? []).join(), coverOf(pet), paidVisitsLeft(), visitPay(pet), hasUpgrade(pet, 'meadow'), socialOn(), mutualFriends(pet), pet.name, pet.coat, dressKey(dressOf(pet)),
+    book.length, recentVisitors().length, (journal.pinned ?? []).join(), notesRev, coverOf(pet), paidVisitsLeft(), visitPay(pet), hasUpgrade(pet, 'meadow'), socialOn(), mutualFriends(pet), pet.name, pet.coat, dressKey(dressOf(pet)),
   ].join('|');
   if (sig === friendsSig) return;
   friendsSig = sig;
@@ -6508,12 +7133,13 @@ function renderFriendsPage(): void {
     // new in the guest book: say so, with the newest note, right where you'll see it
     if (unread) {
       const fresh = book.slice(0, unread);
-      const noted = fresh.find((g) => g.note && isNote(g.note));
+      const said = (g: (typeof fresh)[number]) => (g.note && isNote(g.note) ? noteText(g.note, pet.name) : g.typed ? typedText(g.visitUuid) ?? null : null);
+      const noted = fresh.find((g) => said(g));
       const b = h('button', { class: 'book-news', type: 'button' },
         h('span', { class: 'ico' }, img(itemSprite('book'), 3)),
         h('span', { class: 'txt' },
           h('b', { text: unread === 1 ? `${fresh[0]!.rabbit} signed the guest book` : `${unread} new in the guest book` }),
-          noted ? h('span', { class: 'quote' }, h('q', { text: noteText(noted.note!, pet.name) }), ` ${noted.rabbit}`)
+          noted ? h('span', { class: 'quote' }, h('q', { class: noted.typed ? 'typed-note' : '', text: said(noted)! }), ` ${noted.rabbit}`)
             : h('span', { text: names([...new Set(fresh.map((g) => g.rabbit))].slice(0, 3)) })),
         h('span', { class: 'go', 'aria-hidden': 'true', text: '›' }));
       b.addEventListener('click', () => showFriends('book'));
@@ -6545,7 +7171,7 @@ function renderFriendsPage(): void {
     const sent = c.giftSent.size;
     out.push(h('div', { class: 'today-line' },
       h('span', { class: 'pips', 'aria-hidden': 'true' }, ...Array.from({ length: FRIEND_CLOVER.paidPerDay }, (_, i) => h('i', { class: i < used ? 'f' : '' }))),
-      h('span', { text: `${used} of ${FRIEND_CLOVER.paidPerDay} visits today · ${left ? `${visitPay(pet)} clover each` : 'more clover tomorrow'}${sent ? ` · ${sent} ${sent === 1 ? 'gift' : 'gifts'} sent` : ''}` })));
+      h('span', { text: `${used} of ${FRIEND_CLOVER.paidPerDay} visits today · ${left ? `${carrots(visitPay(pet))} each` : 'more carrots tomorrow'}${sent ? ` · ${sent} ${sent === 1 ? 'gift' : 'gifts'} sent` : ''}` })));
 
     // the few most worth visiting now, as full cards; the rest are a tap away
     const open = info.filter((x) => x.rank < 2);
@@ -6565,7 +7191,7 @@ function renderFriendsPage(): void {
         h('span', { class: 'txt' },
           h('b', { text: 'Room for more friends' }),
           h('span', { text: next
-            ? `${friends.length} ${friends.length === 1 ? 'friend' : 'friends'} so far. Visit back and forth with ${next.friends} for a ${next.clover.toLocaleString()} clover bonus.`
+            ? `${friends.length} ${friends.length === 1 ? 'friend' : 'friends'} so far. Visit back and forth with ${next.friends} for a bonus of ${carrots(next.clover)}.`
             : `${friends.length} ${friends.length === 1 ? 'friend' : 'friends'} so far. More friends, more visitors.` })),
         button('Invite a friend', 'btn small primary', () => openInvite())));
     }
@@ -6664,6 +7290,16 @@ function renderFriendsPage(): void {
         h('div', { class: 'section-head' }, h('h3', { text: 'On the corkboard' }), h('span', { text: `${pinned.length} of ${MAX_PINS}` })),
         corkboardUp() ? null : h('p', { class: 'meta', text: 'Hang the corkboard (in the Shop) and friends who visit can read these.' }),
         h('ul', { class: `list guestbook cover-${cover}` }, ...pinned.map((g) => guestbookEntry(g)))));
+    }
+    if (notesOpen !== null && OR.capabilities.has('visits.setNotesOpen')) {
+      const toggle = button(notesOpen ? 'On' : 'Off', notesOpen ? 'btn small primary' : 'btn small', () => void setNotesOpen(!notesOpen));
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-checked', String(notesOpen));
+      toggle.setAttribute('aria-label', 'Friends can leave notes');
+      out.push(h('div', { class: 'also-gift notes-setting' }, img(itemSprite('book'), 2),
+        h('span', { class: 'txt' }, h('b', { text: 'Friends can leave notes' }),
+          h('span', { class: 'sub', text: notesOpen ? 'Friends you follow back can write a few words when they visit.' : 'Off: friends sign with a stamp only, and notes already here are hidden.' })),
+        toggle));
     }
     out.push(h('section', { class: 'page-section' },
       h('div', { class: 'section-head' }, h('h3', { text: `${pet.name}'s visitors` }), h('span', { text: `${book.length} ${book.length === 1 ? 'visit' : 'visits'}` })),

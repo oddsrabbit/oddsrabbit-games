@@ -37,6 +37,13 @@ export interface Settings {
   scheduled: Record<string, string>;
   /** The newest guest book signature seen, so newer ones show as new. Missing: not looked yet. */
   guestbookSeenMs?: number;
+  /**
+   * Today's visits from this device (UTC day): friend's uuid -> the visit's
+   * uuid, and whether a typed note went on it. So a refused note can be
+   * written again, and one sent can be edited or deleted, until the day ends.
+   * Never the note's words.
+   */
+  visitsToday?: { day: string; by: Record<string, { v: string; noted?: true }> };
 }
 
 export function defaultSettings(): Settings {

@@ -10,12 +10,13 @@ import { byId, clampToZone, EXTRA_ROOMS, isOutdoor, itemRoom, meadowItems, rooms
 import { earn, friendPays, mutualFriends, noteFriendship } from './economy';
 import { DAY_ROLLOVER_HOUR, DECAY_AWAKE, FRIEND_CLOVER, HOUR_MS, VISIT_CARE } from './tuning';
 import { dayKey, isNewDay } from './localtime';
+import { carrots } from './carrots';
 import { CROPS, hasUpgrade, onVacation, outfitById, plots, type CropId } from './extras';
 import { BUILDING_IDS, countOf, MOST_EVER, yardOf, type BuildingId } from './yard';
 import { widgetSprites, type WidgetSprites } from './widgetSprites';
 import { trip } from './forage';
 import { COLLECTIBLES, COLLECTION_SETS, setComplete, type Collectible, type CollectionSet } from './collectibles';
-import { coverById, readKind, readPins, type PinShow } from './guestbook';
+import { coverById, readVisitors, readKind, readPins, type VisitorShow, type PinShow } from './guestbook';
 
 /** Widget and friends' view of a rabbit. Field names are a contract with the widget; add, don't rename. */
 export interface ShowcaseData {
@@ -46,6 +47,8 @@ export interface ShowcaseData {
   garden?: GardenShow;
   /** Notes she's pinned to her corkboard (guestbook.ts), for friends to read. Missing from older snapshots. */
   pinned?: PinShow[];
+  /** The week's visitors, as coats and stamps (guestbook.ts visitorsToShow), for her corkboard. Missing from older snapshots. */
+  visitors?: VisitorShow[];
   /** Her guest book's cover (guestbook.ts COVERS). Missing: the classic. */
   cover?: string;
   /** Her dug-out rooms' decor (decor.ts ROOMS), for friends to look round too. Only the rooms she has. */
@@ -142,7 +145,7 @@ export function friendGardenPet(d: ShowcaseData): PetState | null {
 }
 
 /** `pins`: the notes on her corkboard, as friends see them (main.ts pinsToShow). */
-export function buildShowcase(pet: PetState, burrow: BurrowState, pins?: PinShow[]): ShowcaseData {
+export function buildShowcase(pet: PetState, burrow: BurrowState, pins?: PinShow[], visitors?: VisitorShow[]): ShowcaseData {
   const nap = timer(pet, 'nap');
   const round = (n: number) => Math.round(n);
   return {
@@ -166,6 +169,7 @@ export function buildShowcase(pet: PetState, burrow: BurrowState, pins?: PinShow
     missing: COLLECTIBLES.filter((c) => !(pet.collection?.[c.id] ?? 0)).map((c) => c.id),
     garden: gardenShow(pet, burrow),
     ...(pins?.length ? { pinned: pins } : {}),
+    ...(visitors?.length ? { visitors } : {}),
     ...(pet.cover && pet.cover !== 'classic' ? { cover: pet.cover } : {}),
     ...(() => {
       const sprites = widgetSprites(pet.coat, { head: pet.wardrobe?.head ?? null, neck: pet.wardrobe?.neck ?? null, ears: earsOf(pet) });
@@ -223,6 +227,7 @@ export function readShowcase(raw: unknown): ShowcaseData | null {
     ...(d.garden ? { garden: readGarden(d.garden) } : {}),
     ...(d.rooms && typeof d.rooms === 'object' ? { rooms: Object.fromEntries(EXTRA_ROOMS.filter((r) => r in (d.rooms as object)).map((r) => [r, readItems((d.rooms as Record<string, unknown>)[r], MAX_ROOM_ITEMS)])) } : {}),
     ...(Array.isArray(d.pinned) && readPins(d.pinned).length ? { pinned: readPins(d.pinned) } : {}),
+    ...(Array.isArray(d.visitors) && readVisitors(d.visitors).length ? { visitors: readVisitors(d.visitors) } : {}),
     ...(coverById(d.cover) ? { cover: d.cover as string } : {}),
     ...(Array.isArray(d.missing) ? { missing: COLLECTIBLES.filter((c) => (d.missing as unknown[]).includes(c.id)).map((c) => c.id) } : {}),
   };
@@ -243,10 +248,10 @@ export type GiftKind = 'golden' | 'berry' | 'hug' | 'clover';
 export const GIFT_KINDS: GiftKind[] = ['golden', 'berry', 'hug'];
 
 export const GIFT_INFO: Record<GiftKind, { name: string; art: string; gives: string }> = {
-  golden: { name: 'A golden carrot', art: 'golden', gives: `+${FRIEND_CLOVER.goldenGift} clover for them` },
+  golden: { name: 'A golden carrot', art: 'golden', gives: `+${carrots(FRIEND_CLOVER.goldenGift)} for them` },
   berry: { name: 'A strawberry', art: 'strawberry', gives: 'for her pantry' },
   hug: { name: 'A warm hello', art: 'heart', gives: '+10 joy' },
-  clover: { name: 'A bundle of clover', art: 'clover', gives: `+${FRIEND_CLOVER.legacyBundle} clover` },
+  clover: { name: 'A bundle of carrots', art: 'clover', gives: `+${carrots(FRIEND_CLOVER.legacyBundle)}` },
 };
 
 /** Sending a golden carrot takes one from her pantry (after the send succeeds). Null if she has none. */
@@ -401,6 +406,8 @@ export interface VisitIn {
   from: { uuid: string; username: string };
   showcase: unknown;
   counts?: boolean;
+  /** Their typed note, when the host may see one (visit-notes.md). Never saved: shown, then let go. */
+  note?: { visitUuid: string; text: string; writtenAt: string } | null;
 }
 
 /** The visitor's clover for a visit with care (visitPay), for their first few visits a day. */

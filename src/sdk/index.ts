@@ -36,6 +36,11 @@ export type {
   Visit,
   VisitRecordResult,
   VisitSeenResult,
+  VisitNote,
+  PinnedNote,
+  VisitCanWriteNote,
+  VisitNoteBlocker,
+  VisitNoteReportReason,
   ContentReveal,
   ContentSubmitPayload,
   ContentSubmitResult,
@@ -45,8 +50,13 @@ export type {
   WalletItems,
   WalletSpendPayload,
   WalletSpendResult,
+  GalleryPostPayload,
+  GalleryPostResult,
+  GalleryComment,
+  GalleryCommentsPage,
+  GalleryReportReason,
 } from './sdk';
-export { CONTENT_ERROR_CODES, CHAT_ERROR_CODES, PICTURE_MAX_BYTES, MATCH_ERROR_CODES, SOCIAL_ERROR_CODES, GIFT_ERROR_CODES, VISIT_ERROR_CODES, WALLET_ERROR_CODES } from './sdk';
+export { CONTENT_ERROR_CODES, CHAT_ERROR_CODES, PICTURE_MAX_BYTES, MATCH_ERROR_CODES, SOCIAL_ERROR_CODES, GIFT_ERROR_CODES, VISIT_ERROR_CODES, VISIT_NOTE_MAX_CHARS, VISIT_NOTES_MAX, VISIT_PINS_MAX, VISIT_NOTE_REPORT_REASONS, WALLET_ERROR_CODES, GALLERY_ERROR_CODES, GALLERY_DATA_MAX_CHARS, GALLERY_METADATA_MAX_BYTES, GALLERY_COMMENT_MAX_CHARS, GALLERY_REPORT_REASONS } from './sdk';
 export type {
   BridgeUser,
   AppColorScheme,

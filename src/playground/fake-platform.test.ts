@@ -271,6 +271,32 @@ test('visits: seen reports only what this call moved, inbox carries the showcase
   assert.equal(visitLine({}, 'hug', 'mika'), 'mika came to visit.');
 });
 
+test('visit notes: write after record, refusals, the host reads, pins and turns notes off', async () => {
+  const { sdk, platform } = setup();
+  assert.deepEqual(await sdk.visits.canWriteNote(MIKA.uuid), { ok: true });
+  assert.deepEqual(await sdk.visits.canWriteNote(STRANGER), { ok: false, reason: 'not-mutual' });
+  const { visitUuid } = await sdk.visits.record({ toUserUuid: MIKA.uuid, kind: 'snack' });
+  await rejectsWith(sdk.visits.writeNote({ visitUuid, text: 'visit badword.com' }), 'visits/note-refused');
+  await rejectsWith(sdk.visits.writeNote({ visitUuid, text: 'see www.example.org' }), 'visits/note-refused');
+  const mine = await sdk.visits.writeNote({ visitUuid, text: '  Saw your\nnew lantern!!  ' });
+  assert.equal(mine.text, 'Saw your new lantern!!');
+  assert.equal(await sdk.visits.deleteNote(visitUuid), true);
+
+  const got = platform.receiveVisit(MIKA, 'pat', true, 'Hello from Mika');
+  const [row] = await sdk.visits.inbox();
+  assert.equal(row?.note?.text, 'Hello from Mika');
+  assert.deepEqual(Object.keys(await sdk.visits.notes([got.visitUuid])), [got.visitUuid]);
+  assert.deepEqual(await sdk.visits.setPinned(got.visitUuid, true), [got.visitUuid]);
+  assert.equal((await sdk.visits.pinnedNotes(DEFAULT_PLAYER.uuid))[0]?.from.username, MIKA.username);
+
+  assert.equal(await sdk.visits.setNotesOpen(false), false);
+  assert.deepEqual(await sdk.visits.notes([got.visitUuid]), {});
+  assert.deepEqual(await sdk.visits.pinnedNotes(DEFAULT_PLAYER.uuid), []);
+  assert.equal(await sdk.visits.setNotesOpen(true), true);
+  assert.equal(await sdk.visits.reportNote(got.visitUuid, 'spam'), true);
+  assert.deepEqual(await sdk.visits.notes([got.visitUuid]), {});
+});
+
 test('signed-in storage keeps the 64 KB total the server enforces', async () => {
   const { sdk } = setup();
   const value = 'x'.repeat(16 * 1024);

@@ -27,6 +27,8 @@ import {
   SOCIAL_ERROR_CODES,
   STORAGE_TOTAL_MAX_BYTES,
   VISIT_ERROR_CODES,
+  VISIT_NOTE_MAX_CHARS,
+  VISIT_PINS_MAX,
   WALLET_ERROR_CODES,
   WALLET_ITEM_PATTERN,
   WALLET_KEY_PATTERN,
@@ -122,6 +124,14 @@ export interface GiftRow {
   claimedAt: string | null;
 }
 
+/** A typed note on a visit, as the server keeps it. */
+export interface NoteRow {
+  text: string;
+  writtenAt: string;
+  state: 'shown' | 'deleted' | 'reported' | 'removed';
+  pinnedAt: string | null;
+}
+
 export interface VisitRow {
   visitUuid: string;
   from: Person;
@@ -129,12 +139,16 @@ export interface VisitRow {
   visitedAt: string;
   seenAt: string | null;
   counts: boolean;
+  note?: NoteRow;
 }
 
 export interface SentRow {
   to: string;
   kind: string;
   at: string;
+  /** Visits only: the visit's uuid, and the note written on it. */
+  visitUuid?: string;
+  note?: NoteRow;
 }
 
 export interface Submission {
@@ -160,6 +174,10 @@ export interface PlaygroundState {
   giftsSent: SentRow[];
   visitsInbox: VisitRow[];
   visitsSent: SentRow[];
+  /** Whether friends can leave the player typed notes (`visits.setNotesOpen`). */
+  notesOpen: boolean;
+  /** Notes refused today, keyed by UTC day: the server stops after 5. */
+  noteRefusals: Record<string, number>;
   /** `${roundKey}#${index}` → the first guess locked in. */
   guesses: Record<string, Record<string, unknown>>;
   submissions: Submission[];
@@ -185,6 +203,8 @@ export function emptyState(): PlaygroundState {
     giftsSent: [],
     visitsInbox: [],
     visitsSent: [],
+    notesOpen: true,
+    noteRefusals: {},
     guesses: {},
     submissions: [],
     cloverBalance: 0,
@@ -371,6 +391,16 @@ export class FakePlatform {
       case 'visits.seen':
       case 'visits.sentToday':
         return this.visits(type, p);
+      case 'visits.canWriteNote':
+      case 'visits.writeNote':
+      case 'visits.deleteNote':
+      case 'visits.reportNote':
+      case 'visits.notes':
+      case 'visits.setPinned':
+      case 'visits.pinnedNotes':
+      case 'visits.noteSettings':
+      case 'visits.setNotesOpen':
+        return this.visitNotes(type, p);
 
       case 'wallet.balance':
       case 'wallet.items':
@@ -840,7 +870,8 @@ export class FakePlatform {
         .map((v) => {
           const index = FRIENDS.findIndex((f) => f.uuid === v.from.uuid);
           const showcase = index < 0 ? null : this.friendShowcase(FRIENDS[index]!, index);
-          return { ...v, showcase: showcase ? showcase.data : null };
+          const { note: _note, ...row } = v;
+          return { ...row, showcase: showcase ? showcase.data : null, note: this.shownNote(v) };
         });
       return ok(rows);
     }
@@ -865,8 +896,119 @@ export class FakePlatform {
     });
     if (refused) return refused;
     const visitedAt = this.iso();
-    this.state.visitsSent.push({ to, kind: String(p.kind), at: visitedAt });
-    return ok({ visitUuid: this.uuid(), visitedAt });
+    const visitUuid = this.uuid();
+    this.state.visitsSent.push({ to, kind: String(p.kind), at: visitedAt, visitUuid });
+    return ok({ visitUuid, visitedAt });
+  }
+
+  /** A note the host may see: shown, and the host's notes on. */
+  private shownNote(v: VisitRow): { visitUuid: string; text: string; writtenAt: string } | null {
+    return v.note && v.note.state === 'shown' && this.state.notesOpen
+      ? { visitUuid: v.visitUuid, text: v.note.text, writtenAt: v.note.writtenAt }
+      : null;
+  }
+
+  /**
+   * Typed notes (AppVisitNotePolicy). The playground's friends all follow the
+   * player back, have verified emails and take notes. Text containing
+   * `badword`, or anything shaped like a link, is refused.
+   */
+  private visitNotes(type: string, p: Payload): Outcome {
+    if (!this.user) {
+      if (type === 'visits.canWriteNote') return ok({ ok: false });
+      return fail(VISIT_ERROR_CODES.unauthorized, 'Not authenticated.');
+    }
+    if (!this.hasScope('bridge:social')) {
+      return fail(SOCIAL_ERROR_CODES.forbidden, 'The manifest does not declare bridge:social.');
+    }
+    const notAllowed = (why: string) => fail(VISIT_ERROR_CODES.noteNotAllowed, why);
+    const pinnedList = () =>
+      this.state.visitsInbox
+        .filter((v) => v.note?.state === 'shown' && v.note.pinnedAt)
+        .sort((a, b) => a.note!.pinnedAt!.localeCompare(b.note!.pinnedAt!))
+        .map((v) => v.visitUuid);
+    switch (type) {
+      case 'visits.canWriteNote':
+        return ok(this.isFriend(String(p.toUserUuid)) ? { ok: true } : { ok: false, reason: 'not-mutual' });
+      case 'visits.noteSettings':
+        return ok({ open: this.state.notesOpen });
+      case 'visits.setNotesOpen':
+        this.state.notesOpen = p.open === true;
+        return ok({ open: this.state.notesOpen });
+      case 'visits.writeNote': {
+        const sent = this.state.visitsSent.find((s) => s.visitUuid === p.visitUuid);
+        if (!sent) return fail(VISIT_ERROR_CODES.notFound, 'No such visit.');
+        if (utcDay(sent.at) !== utcDay(this.iso())) return notAllowed('Notes go on today’s visits.');
+        if (sent.note && (sent.note.state === 'reported' || sent.note.state === 'removed')) return notAllowed('That note can’t be changed.');
+        const day = utcDay(this.iso());
+        if ((this.state.noteRefusals[day] ?? 0) >= 5) return fail(VISIT_ERROR_CODES.rateLimited, 'That’s all the tries for today.');
+        const text = String(p.text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!text || [...text].length > VISIT_NOTE_MAX_CHARS) {
+          return fail(VISIT_ERROR_CODES.invalid, `A note is 1 to ${VISIT_NOTE_MAX_CHARS} characters.`);
+        }
+        const refused = /badword/i.test(text)
+          ? 'That note breaks our community rules.'
+          : /https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b/i.test(text)
+            ? 'Links can’t go in notes.'
+            : null;
+        if (refused) {
+          this.state.noteRefusals[day] = (this.state.noteRefusals[day] ?? 0) + 1;
+          return fail(VISIT_ERROR_CODES.noteRefused, refused);
+        }
+        sent.note = { text, writtenAt: this.iso(), state: 'shown', pinnedAt: null };
+        return ok({ visitUuid: sent.visitUuid, text, writtenAt: sent.note.writtenAt });
+      }
+      case 'visits.deleteNote': {
+        const sent = this.state.visitsSent.find((s) => s.visitUuid === p.visitUuid);
+        const got = this.state.visitsInbox.find((v) => v.visitUuid === p.visitUuid);
+        const note = sent?.note ?? got?.note;
+        if (!sent && !got) return fail(VISIT_ERROR_CODES.notFound, 'No such visit.');
+        const deleted = !!note && note.state === 'shown';
+        if (note && deleted) Object.assign(note, { state: 'deleted', pinnedAt: null });
+        return ok({ deleted });
+      }
+      case 'visits.reportNote': {
+        const got = this.state.visitsInbox.find((v) => v.visitUuid === p.visitUuid);
+        if (!got?.note) return fail(VISIT_ERROR_CODES.notFound, 'No such note.');
+        Object.assign(got.note, { state: 'reported', pinnedAt: null });
+        return ok({ reported: true });
+      }
+      case 'visits.notes': {
+        const ids = (p.visitUuids as string[]) ?? [];
+        const notes: Record<string, unknown> = {};
+        for (const v of this.state.visitsInbox) {
+          const n = ids.includes(v.visitUuid) ? this.shownNote(v) : null;
+          if (n) notes[v.visitUuid] = n;
+        }
+        return ok({ notes });
+      }
+      case 'visits.setPinned': {
+        const got = this.state.visitsInbox.find((v) => v.visitUuid === p.visitUuid);
+        if (!got) return fail(VISIT_ERROR_CODES.notFound, 'No such visit.');
+        if (!got.note || got.note.state !== 'shown') return notAllowed('There’s no note to pin.');
+        if (p.pinned === true && !got.note.pinnedAt) {
+          if (pinnedList().length >= VISIT_PINS_MAX) return notAllowed(`The corkboard holds ${VISIT_PINS_MAX}.`);
+          got.note.pinnedAt = this.iso();
+        } else if (p.pinned !== true) {
+          got.note.pinnedAt = null;
+        }
+        return ok({ pinned: pinnedList() });
+      }
+      case 'visits.pinnedNotes': {
+        const owner = String(p.ownerUuid);
+        if (owner !== this.user.uuid) {
+          if (!this.isFriend(owner)) return fail(VISIT_ERROR_CODES.notConnected, "You aren't connected to that player.");
+          return ok({ notes: [] });
+        }
+        if (!this.state.notesOpen) return ok({ notes: [] });
+        const notes = pinnedList().map((u) => {
+          const v = this.state.visitsInbox.find((x) => x.visitUuid === u)!;
+          return { ...this.shownNote(v)!, from: { uuid: v.from.uuid, username: v.from.username } };
+        });
+        return ok({ notes });
+      }
+    }
+    return fail('bridge/unknown-type', type);
   }
 
   /** A friend sends the player a gift (the playground's "receive" button). */
@@ -877,8 +1019,9 @@ export class FakePlatform {
   }
 
   /** A friend visits the player. */
-  receiveVisit(from: Person, kind: string, counts = true): VisitRow {
+  receiveVisit(from: Person, kind: string, counts = true, note?: string): VisitRow {
     const visit: VisitRow = { visitUuid: this.uuid(), from, kind, visitedAt: this.iso(), seenAt: null, counts };
+    if (note?.trim()) visit.note = { text: note.trim().slice(0, VISIT_NOTE_MAX_CHARS), writtenAt: visit.visitedAt, state: 'shown', pinnedAt: null };
     this.state.visitsInbox.unshift(visit);
     return visit;
   }

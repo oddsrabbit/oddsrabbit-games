@@ -143,6 +143,32 @@ test('a visit row defaults seenAt, avatar and showcase to null, and counts to tr
   assert.ok(!VisitSchema.safeParse({ ...visit, showcase: ['Pip'] }).success);
 });
 
+test('visit note verbs check their payloads', () => {
+  assert.ok(request('visits.canWriteNote', { toUserUuid: FRIEND }).success);
+  assert.ok(request('visits.writeNote', { visitUuid: VISIT, text: 'Hi!' }).success);
+  assert.ok(!request('visits.writeNote', { visitUuid: VISIT, text: '' }).success);
+  assert.ok(!request('visits.writeNote', { visitUuid: VISIT, text: 'x'.repeat(401) }).success);
+  assert.ok(request('visits.reportNote', { visitUuid: VISIT, reason: 'spam' }).success);
+  assert.ok(!request('visits.reportNote', { visitUuid: VISIT, reason: 'meh' }).success);
+  assert.ok(request('visits.notes', { visitUuids: Array(60).fill(VISIT) }).success);
+  assert.ok(!request('visits.notes', { visitUuids: Array(61).fill(VISIT) }).success);
+  assert.ok(!request('visits.notes', { visitUuids: [] }).success);
+  assert.ok(request('visits.setPinned', { visitUuid: VISIT, pinned: false }).success);
+  assert.ok(!request('visits.setPinned', { visitUuid: VISIT }).success);
+  assert.ok(request('visits.pinnedNotes', { ownerUuid: FRIEND }).success);
+  assert.ok(request('visits.noteSettings').success);
+  assert.ok(request('visits.setNotesOpen', { open: false }).success);
+  assert.ok(!request('visits.setNotesOpen', { open: 'no' }).success);
+});
+
+test('visit rows read a note, or none', () => {
+  const base = { visitUuid: VISIT, kind: 'snack', visitedAt: WHEN, from: { uuid: FRIEND, username: 'mika' } };
+  const note = { visitUuid: VISIT, text: 'Hi!', writtenAt: WHEN };
+  assert.deepEqual(VisitSchema.parse({ ...base, note }).note, note);
+  assert.equal(VisitSchema.parse(base).note, null);
+  assert.equal(VisitSchema.parse({ ...base, note: { text: 'Hi!' } }).note, null);
+});
+
 test('visits.seen results list uuids and a time', () => {
   assert.ok(VisitSeenResultSchema.safeParse({ seen: [VISIT], seenAt: WHEN }).success);
   assert.ok(VisitSeenResultSchema.safeParse({ seen: [], seenAt: WHEN }).success);
@@ -154,6 +180,10 @@ test('visit error codes live under visits/*', () => {
     'visits/already-visited-today',
     'visits/invalid',
     'visits/not-connected',
+    'visits/not-found',
+    'visits/note-not-allowed',
+    'visits/note-refused',
+    'visits/notes-closed',
     'visits/rate-limited',
     'visits/too-many',
     'visits/unauthorized',

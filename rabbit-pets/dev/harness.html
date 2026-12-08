@@ -28,6 +28,11 @@
 //   rich=1                        seeded pet is well off: new decor, walls, the moon window, a yard
 //   rooms=1                       with rich=1: the nook and the loft dug out
 //   friends=0                     no social verbs (hides Friends and gifts)
+//   notes=0                       no typed-note verbs (visitors sign with a stamp only)
+//   notesGate=closed|not-mutual|unverified  why a friend's burrow offers no note
+//   notesFail=1                   visits.notes fails (typed notes not in the inbox show "can't load")
+//   clover=120                    a pretend platform wallet with that much clover: the shop's clover shelf and the time warp
+//   walletFail=1                  with clover=N, every spend fails (wallet/failed), to try the retry on the next open
 //   inbox=0                       no gift waiting from a friend
 //   visits=0                      no friends visited while you were away
 //   lonely=1                      the social verbs are on but no one you follow has a rabbit yet
@@ -128,7 +133,9 @@ const FRIENDS = [
       garden: { plots: [{ crop: 'berry', plantedAtMs: now() - 9 * 3600e3, readyAtMs: now() - 3600e3 }, { crop: 'sprout', plantedAtMs: now() - 3600e3, readyAtMs: now() + 3 * 3600e3 }], yard: { patch: 4, hive: 1 }, sheds: 1, meadow: null },
       items: [{ id: 'rug', x: 49, y: 106, flip: false }, { id: 'mushroom', x: 20, y: 104, flip: false }, { id: 'garland', x: 50, y: 12, flip: false }, { id: 'jar', x: 80, y: 110, flip: true }, { id: 'corkboard', x: 20, y: 14, flip: false }],
       // her corkboard: two notes from her guest book (guestbook.ts), on the berry cover
-      pinned: [{ r: 'Bun', n: 'n2014', s: 'acorn', c: 'silver' }, { r: 'Mochi', n: 'n1000', s: 'goldleaf', c: 'midnight' }], cover: 'berry' } },
+      // and a typed one (visit-notes.md): its words come from visits.pinnedNotes
+      pinned: [{ r: 'Bun', n: 'n2014', s: 'acorn', c: 'silver' }, { r: 'Mochi', n: 'n1000', s: 'goldleaf', c: 'midnight' }, { r: 'Maple', v: '99999999-9999-4999-8999-999999999999', s: 'heart', c: 'cream' }],
+      visitors: [{ s: 'acorn', c: 'silver' }, { s: 'goldleaf', c: 'midnight' }, { s: 'heart', c: 'cream' }, { s: 'pebble' }], cover: 'berry' } },
   { uuid: '33333333-3333-4333-8333-333333333333', username: 'mochi.mama', avatar: null, updatedAt: new Date().toISOString(),
     data: { v: 1, name: 'Mochi', coat: 'midnight', needs: { hunger: 50, happy: 60, energy: 40, clean: 80 }, simAtMs: now(), napEndsAtMs: null, vacationUntilMs: null,
       daysVisited: 4, bondLevel: 1, head: 'beanie', neck: 'redscarf',
@@ -145,16 +152,34 @@ const EXTRA = [['Bun', 'silver', 'bun.bun'], ['Maple', 'cream', 'maple_leaf']].m
 const visitors = [...FRIENDS, ...EXTRA].slice(0, Math.max(0, Math.min(4, Number(q.get('guests') ?? 2))));
 const seenAt = q.get('seen') ? new Date(now() - Number(q.get('seen')) * 60e3).toISOString() : null;
 const visits = q.get('visits') === '0' ? [] : visitors.map((f, i) => ({
-  // each with a note and a stamp (guestbook.ts): "Wow, your burrow is so cozy!", "Aww, <her> is adorable!", "Your fireplace is so cozy!"
-  visitUuid: `6666666${i}-6666-4666-8666-666666666666`, kind: ['snack-n1000-s07', 'pat-n2014-s1c', 'brush-n00u0-s03', 'pat'][i], visitedAt: new Date(now() - (i + 1) * 3600e3).toISOString(), seenAt,
+  // each with a stamp, and a note: old picked ones (guestbook.ts) "Wow, your burrow is so cozy!" and "Your fireplace is so cozy!", and a typed one (below)
+  visitUuid: `6666666${i}-6666-4666-8666-666666666666`, kind: ['snack-n1000-s07', 'pat-s1c', 'brush-n00u0-s03', 'pat'][i], visitedAt: new Date(now() - (i + 1) * 3600e3).toISOString(), seenAt,
   from: { uuid: f.uuid, username: f.username, avatar: null }, showcase: f.data, counts: true,
 }));
+// typed notes (visit-notes.md): the second visitor wrote one, served with the inbox
+// row and by visits.notes. notes=0 leaves the verbs out (a host without them: stamp
+// only); notesFail=1 fails visits.notes (the "can't load" line); notesGate=closed|
+// not-mutual|unverified answers canWriteNote with that. Text with "badword" or a
+// link is refused, like the server.
+const NOTE_TEXT = { [visits[1]?.visitUuid]: 'Saw your new lantern!! So cozy in here' };
+for (const v of visits) v.note = NOTE_TEXT[v.visitUuid] ? { visitUuid: v.visitUuid, text: NOTE_TEXT[v.visitUuid], writtenAt: v.visitedAt } : null;
+const noteState = { open: true, pinned: [], written: {}, refused: 0 };
 const visitedToday = [];
 const frame = document.getElementById('g');
 if (q.get('lane') === '1') frame.src = '../dist/rabbit-pets/index.html?lane=1';
 const caps = ['storage.get','storage.set','storage.delete','content.daily','actions.share','actions.haptic','actions.requestSignIn','session.refresh','time.now','notifications.schedule','notifications.cancel','notifications.list','notifications.status'];
 if (q.get('friends') !== '0') caps.push('showcase.publish', 'showcase.friends', 'showcase.get', 'gifts.send', 'gifts.inbox', 'gifts.claim', 'gifts.sentToday',
   'visits.record', 'visits.inbox', 'visits.seen', 'visits.sentToday');
+if (q.get('friends') !== '0' && q.get('notes') !== '0') caps.push('visits.canWriteNote', 'visits.writeNote', 'visits.deleteNote', 'visits.reportNote',
+  'visits.notes', 'visits.setPinned', 'visits.pinnedNotes', 'visits.noteSettings', 'visits.setNotesOpen');
+// clover=120: a pretend platform wallet with that much clover, selling the
+// warp like the server's catalog (40 clover, two a week; a reused key replays).
+// walletFail=1 answers every spend with wallet/failed, to try the retry.
+const fakeWallet = q.has('clover') ? { balance: Number(q.get('clover')) || 0, used: 0, keys: new Set() } : null;
+if (fakeWallet) caps.push('wallet.balance', 'wallet.items', 'wallet.spend');
+function walletItems() {
+  return [{ item: 'warp-8h', name: 'Time warp (8 hours)', kind: 'consumable', price: 40, limit: { count: 2, per: 'week' }, remaining: Math.max(0, 2 - fakeWallet.used), owned: false }];
+}
 function send(msg) { frame.contentWindow.postMessage(msg, '*'); }
 function init() {
   send({ type: 'init', user: q.get('user') === '0' ? null : { uuid: '11111111-1111-4111-8111-111111111111', username: 'tester', avatar: null, createdAt: null },
@@ -187,7 +212,21 @@ window.addEventListener('message', (e) => {
   const ok = (result) => send({ type: 'response', correlationId: r.correlationId, ok: true, result });
   const p = r.payload || {};
   if (r.type.startsWith('storage.') && flaky > 0) { flaky--; return send({ type: 'response', correlationId: r.correlationId, ok: false, error: { code: 'network', message: 'offline' } }); }
+  const fail = (code) => send({ type: 'response', correlationId: r.correlationId, ok: false, error: { code, message: code } });
   switch (r.type) {
+    case 'wallet.balance': return ok({ balance: fakeWallet.balance });
+    case 'wallet.items': return ok({ balance: fakeWallet.balance, items: walletItems() });
+    case 'wallet.spend': {
+      if (q.get('walletFail') === '1') return fail('wallet/failed');
+      const replayed = fakeWallet.keys.has(p.key);
+      if (!replayed) {
+        if (fakeWallet.used >= 2) return fail('wallet/limit');
+        if (fakeWallet.balance < 40) return fail('wallet/insufficient');
+        fakeWallet.balance -= 40; fakeWallet.used += 1; fakeWallet.keys.add(p.key);
+      }
+      console.log('wallet.spend', p.key, replayed ? 'replayed' : 'charged', fakeWallet.balance);
+      return ok({ balance: fakeWallet.balance, item: 'warp-8h', owned: [], remaining: Math.max(0, 2 - fakeWallet.used), replayed });
+    }
     case 'storage.get': return ok(store[p.key] ?? null);
     case 'storage.set': store[p.key] = p.value; return ok(undefined);
     case 'storage.delete': delete store[p.key]; return ok(undefined);
@@ -204,7 +243,40 @@ window.addEventListener('message', (e) => {
     case 'gifts.claim': { const i = inbox.findIndex((g) => g.giftUuid === p.giftUuid); if (i < 0) return send({ type: 'response', correlationId: r.correlationId, ok: false, error: { code: 'gifts/claimed', message: 'claimed' } }); const [g] = inbox.splice(i, 1); return ok({ giftUuid: g.giftUuid, kind: g.kind, claimedAt: new Date(now()).toISOString() }); }
     case 'gifts.send': if (sentToday.includes(p.toUserUuid)) return send({ type: 'response', correlationId: r.correlationId, ok: false, error: { code: 'gifts/already-sent-today', message: 'already' } }); sentToday.push(p.toUserUuid); return ok({ giftUuid: '55555555-5555-4555-8555-' + String(Date.now()).slice(-12).padStart(12, '0'), sentAt: new Date(now()).toISOString() });
     case 'gifts.sentToday': return ok(sentToday.slice());
-    case 'visits.inbox': return ok(visits.map((v) => ({ ...v })));
+    case 'visits.inbox': return ok(visits.map((v) => ({ ...v, note: noteState.open && NOTE_TEXT[v.visitUuid] ? v.note : null })));
+    case 'visits.canWriteNote': return ok(q.get('notesGate') ? { ok: false, reason: q.get('notesGate') } : { ok: true });
+    case 'visits.writeNote': {
+      if (noteState.refused >= 5) return fail('visits/rate-limited');
+      const text = String(p.text).replace(/\s+/g, ' ').trim();
+      if (/badword/i.test(text) || /https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b/i.test(text)) {
+        noteState.refused++;
+        return send({ type: 'response', correlationId: r.correlationId, ok: false, error: { code: 'visits/note-refused', message: /badword/i.test(text) ? 'That note breaks our community rules.' : 'Links can’t go in notes.' } });
+      }
+      if (!text || [...text].length > 100) return fail('visits/invalid');
+      noteState.written[p.visitUuid] = text; console.log('writeNote', p.visitUuid, text);
+      return ok({ visitUuid: p.visitUuid, text, writtenAt: new Date(now()).toISOString() });
+    }
+    case 'visits.deleteNote': { const had = !!(NOTE_TEXT[p.visitUuid] || noteState.written[p.visitUuid]); delete NOTE_TEXT[p.visitUuid]; delete noteState.written[p.visitUuid]; noteState.pinned = noteState.pinned.filter((u) => u !== p.visitUuid); return ok({ deleted: had }); }
+    case 'visits.reportNote': console.log('reportNote', p.visitUuid, p.reason); delete NOTE_TEXT[p.visitUuid]; noteState.pinned = noteState.pinned.filter((u) => u !== p.visitUuid); return ok({ reported: true });
+    case 'visits.notes': {
+      if (q.get('notesFail') === '1') return fail('visits/failed');
+      const notes = {};
+      if (noteState.open) for (const v of visits) if (p.visitUuids.includes(v.visitUuid) && NOTE_TEXT[v.visitUuid]) notes[v.visitUuid] = { visitUuid: v.visitUuid, text: NOTE_TEXT[v.visitUuid], writtenAt: v.visitedAt };
+      return ok({ notes });
+    }
+    case 'visits.setPinned': {
+      if (!NOTE_TEXT[p.visitUuid]) return fail('visits/note-not-allowed');
+      if (p.pinned && !noteState.pinned.includes(p.visitUuid)) { if (noteState.pinned.length >= 4) return fail('visits/note-not-allowed'); noteState.pinned.push(p.visitUuid); }
+      if (!p.pinned) noteState.pinned = noteState.pinned.filter((u) => u !== p.visitUuid);
+      return ok({ pinned: noteState.pinned.slice() });
+    }
+    case 'visits.pinnedNotes': {
+      if (p.ownerUuid === FRIENDS[0].uuid) return ok({ notes: [{ visitUuid: '99999999-9999-4999-8999-999999999999', text: 'Your garden is my happy place 🌷', writtenAt: new Date(now() - 86400e3).toISOString(), from: { uuid: EXTRA[1].uuid, username: EXTRA[1].username } }] });
+      if (!noteState.open) return ok({ notes: [] });
+      return ok({ notes: noteState.pinned.map((u) => { const v = visits.find((x) => x.visitUuid === u); return { visitUuid: u, text: NOTE_TEXT[u], writtenAt: v.visitedAt, from: { uuid: v.from.uuid, username: v.from.username } }; }) });
+    }
+    case 'visits.noteSettings': return ok({ open: noteState.open });
+    case 'visits.setNotesOpen': noteState.open = !!p.open; return ok({ open: noteState.open });
     case 'visits.seen': { const at = new Date(now()).toISOString(); const seen = []; for (const v of visits) if (p.visitUuids.includes(v.visitUuid) && !v.seenAt) { v.seenAt = at; seen.push(v.visitUuid); } return ok({ seen, seenAt: at }); }
     case 'visits.record': if (visitedToday.includes(p.toUserUuid)) return send({ type: 'response', correlationId: r.correlationId, ok: false, error: { code: 'visits/already-visited-today', message: 'already' } }); visitedToday.push(p.toUserUuid); return ok({ visitUuid: '77777777-7777-4777-8777-777777777777', visitedAt: new Date(now()).toISOString() });
     case 'visits.sentToday': return ok(visitedToday.slice());

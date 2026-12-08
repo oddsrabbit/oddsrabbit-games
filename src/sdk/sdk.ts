@@ -40,9 +40,33 @@ import {
   VisitSchema,
   VisitRecordResultSchema,
   VisitSeenResultSchema,
+  VisitNoteSchema,
+  PinnedNoteSchema,
+  VisitCanWriteNoteSchema,
+  VisitNoteSettingsSchema,
+  VISIT_NOTES_MAX,
+  VISIT_PINS_MAX,
+  VISIT_NOTE_REPORT_REASONS,
+  NotificationKindMutesSchema,
+  GalleryPostResultSchema,
+  GalleryDataSchema,
+  GalleryRemoveResultSchema,
+  GalleryReportResultSchema,
+  GalleryHiddenSchema,
+  GalleryCommentSchema,
+  GalleryCommentsPageSchema,
+  GalleryDeleteCommentResultSchema,
+  GalleryCommentCountsSchema,
+  type GalleryPostResult,
+  type GalleryComment,
+  type GalleryReportReason,
   type Visit,
   type VisitRecordResult,
   type VisitSeenResult,
+  type VisitNote,
+  type PinnedNote,
+  type VisitCanWriteNote,
+  type VisitNoteBlocker,
   type Showcase,
   type ShowcasePublishResult,
   type Gift,
@@ -130,6 +154,13 @@ export type {
   Visit,
   VisitRecordResult,
   VisitSeenResult,
+  VisitNote,
+  PinnedNote,
+  VisitCanWriteNote,
+  VisitNoteBlocker,
+  GalleryPostResult,
+  GalleryComment,
+  GalleryReportReason,
 } from '../schemas/messages';
 
 export {
@@ -144,6 +175,15 @@ export {
   SOCIAL_ERROR_CODES,
   GIFT_ERROR_CODES,
   VISIT_ERROR_CODES,
+  VISIT_NOTE_MAX_CHARS,
+  VISIT_NOTES_MAX,
+  VISIT_PINS_MAX,
+  VISIT_NOTE_REPORT_REASONS,
+  GALLERY_ERROR_CODES,
+  GALLERY_DATA_MAX_CHARS,
+  GALLERY_METADATA_MAX_BYTES,
+  GALLERY_COMMENT_MAX_CHARS,
+  GALLERY_REPORT_REASONS,
 } from '../schemas/messages';
 
 export interface ContentSubmitPayload {
@@ -164,6 +204,23 @@ export interface ChatSharePicturePayload {
   caption?: string;
 }
 
+export interface GalleryPostPayload {
+  /** The round it's posted to, e.g. `'draw-12'`. */
+  roundKey: string;
+  /** `data:image/png` or `data:image/jpeg` base64, at most `PICTURE_MAX_BYTES` decoded. */
+  image: string;
+  /** The game's own data behind the picture, at most `GALLERY_DATA_MAX_CHARS`. */
+  data?: string;
+  /** Small game fields shown with the post, at most `GALLERY_METADATA_MAX_BYTES` of JSON. */
+  metadata?: Record<string, unknown>;
+}
+
+export interface GalleryCommentsPage {
+  comments: GalleryComment[];
+  /** True when there are older comments: ask again with `before` set to the first id. */
+  more: boolean;
+}
+
 export interface GiftSendPayload {
   /** Who gets it. Must follow the viewer or be followed by them. */
   toUserUuid: string;
@@ -182,6 +239,8 @@ export interface VisitRecordPayload {
    */
   kind: string;
 }
+
+export type VisitNoteReportReason = (typeof VISIT_NOTE_REPORT_REASONS)[number];
 
 export interface WalletSpendPayload {
   /** The catalog item, e.g. `'warp-8h'`. */
@@ -980,6 +1039,47 @@ export interface OddsRabbitGlobal {
      * on a host without the verb).
      */
     setMuted(muted: boolean): Promise<boolean>;
+    /**
+     * The kinds of this game's pushes the viewer has turned off on their own
+     * (Rabbit Draw: `'friends'`, `'comments'`), under the game's mute. Resolves
+     * `null` when it can't say, as `muted()` does.
+     */
+    mutedKinds(): Promise<string[] | null>;
+    /**
+     * Turn one kind of push off or on. Same rule as `setMuted`: only from the
+     * viewer's own tap. Gate on `capabilities.has('notifications.setKindMuted')`.
+     * Resolves with the muted kinds as they now stand; REJECTS on failure.
+     */
+    setKindMuted(kind: string, muted: boolean): Promise<string[]>;
+  };
+
+  /**
+   * Pictures players made, posted to a round (`bridge:gallery`). A post is
+   * also the player's score row in that round, so `scores.top`,
+   * `scores.friends` and `scores.like` list and heart it, with the picture's
+   * URL in `metadata.image`. An entry is named by its round and its owner's
+   * uuid. Writes are signed in and REJECT on failure (`GALLERY_ERROR_CODES`);
+   * gate each on `capabilities.has(verb)`.
+   */
+  readonly gallery: {
+    /** Post the player's picture; public at once. One per round; `gallery/already-posted` after that. */
+    post(payload: GalleryPostPayload): Promise<GalleryPostResult>;
+    /** The `data` behind an entry, or null when it has none. */
+    data(roundKey: string, uuid: string): Promise<string | null>;
+    /** Delete the viewer's own entry in a round, with its likes and comments. */
+    remove(roundKey: string): Promise<boolean>;
+    /** Report an entry; it's hidden from the viewer at once. */
+    report(roundKey: string, uuid: string, reason: GalleryReportReason): Promise<boolean>;
+    /** Owners of entries the viewer shouldn't see. Empty signed out or on failure. */
+    hidden(roundKey: string): Promise<string[]>;
+    /** A page of an entry's comments, oldest first. */
+    comments(roundKey: string, uuid: string, before?: string): Promise<GalleryCommentsPage>;
+    /** Comment on an entry. `gallery/comment-refused` carries a message to show. */
+    comment(payload: { roundKey: string; uuid: string; text: string; nonce?: string }): Promise<GalleryComment>;
+    deleteComment(id: string): Promise<boolean>;
+    reportComment(id: string, reason: GalleryReportReason): Promise<boolean>;
+    /** Comments per entry owner's uuid. Empty on a host without the verb. */
+    commentCounts(roundKey: string): Promise<Record<string, number>>;
   };
 
   /**
@@ -1066,6 +1166,46 @@ export interface OddsRabbitGlobal {
     seen(visitUuids: string[]): Promise<VisitSeenResult>;
     /** Uuids of the friends the viewer has visited today (UTC). */
     sentToday(): Promise<string[]>;
+
+    // ---- Typed notes. Gate on `capabilities.has('visits.writeNote')`. The
+    // text lives on the server: never copy it into a save or a showcase, and
+    // render it as plain text. Writes REJECT with a `visits/*` code.
+
+    /**
+     * Whether the viewer may leave `toUserUuid` a note: the host's notes are
+     * on, they follow each other, and the viewer's email is verified. A hint
+     * for the UI (`writeNote` checks again). `{ ok: false }` with no reason
+     * signed out, on a host without the verb, or on failure.
+     */
+    canWriteNote(toUserUuid: string): Promise<VisitCanWriteNote>;
+    /**
+     * Write the note on a visit the viewer recorded today (UTC), replacing
+     * one already there. `visits/note-refused` carries a message to show.
+     */
+    writeNote(payload: { visitUuid: string; text: string }): Promise<VisitNote>;
+    /** Delete a note: its writer or the host. */
+    deleteNote(visitUuid: string): Promise<boolean>;
+    /**
+     * Report a note. The host's report hides it for everyone; anyone else's
+     * (from a corkboard) hides it for them at once and goes to review.
+     */
+    reportNote(visitUuid: string, reason: VisitNoteReportReason): Promise<boolean>;
+    /**
+     * Notes on visits to the viewer, by visit uuid. Only the first 60
+     * (`VISIT_NOTES_MAX`) are asked about: split a longer list yourself. A
+     * uuid left out has no note to show: none written, deleted, reported,
+     * removed, a block, or the viewer's notes are off. Rejects on failure, so
+     * the game can tell "gone" from "couldn't load".
+     */
+    notes(visitUuids: string[]): Promise<Record<string, VisitNote>>;
+    /** Pin a note to the viewer's corkboard, or unpin it. Resolves the pinned uuids, in order (at most 4). */
+    setPinned(visitUuid: string, pinned: boolean): Promise<string[]>;
+    /** The notes `ownerUuid` pinned, oldest pin first: the owner, or anyone connected to them. */
+    pinnedNotes(ownerUuid: string): Promise<PinnedNote[]>;
+    /** Whether friends can leave the viewer notes. Rejects on failure or a malformed answer. */
+    noteSettings(): Promise<boolean>;
+    /** Turn the viewer's notes on or off. Resolves the setting as it now stands; rejects on failure. */
+    setNotesOpen(open: boolean): Promise<boolean>;
   };
 
   /**
@@ -1751,6 +1891,69 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
         if (!parsed.success) throw new Error('notifications.setMuted: malformed result');
         return parsed.data.muted;
       }),
+    mutedKinds: (): Promise<string[] | null> => {
+      if (!this.user) return Promise.resolve(null);
+      return this.request<unknown>('notifications.mutedKinds')
+        .then((result) => {
+          const parsed = NotificationKindMutesSchema.safeParse(result);
+          return parsed.success ? parsed.data.kinds : null;
+        })
+        .catch(() => null);
+    },
+    setKindMuted: (kind: string, muted: boolean): Promise<string[]> =>
+      this.request<unknown>('notifications.setKindMuted', { kind, muted }).then((result) => {
+        const parsed = NotificationKindMutesSchema.safeParse(result);
+        if (!parsed.success) throw new Error('notifications.setKindMuted: malformed result');
+        return parsed.data.kinds;
+      }),
+  };
+
+  /** A request whose answer must match `schema`, else it rejects. */
+  private requestParsed<T>(
+    type: BridgeRequest['type'],
+    payload: unknown,
+    schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }
+  ): Promise<T> {
+    return this.request<unknown>(type, payload).then((result) => {
+      const parsed = schema.safeParse(result);
+      if (!parsed.success) throw new Error(`${type}: malformed result`);
+      return parsed.data;
+    });
+  }
+
+  readonly gallery = {
+    post: (payload: GalleryPostPayload): Promise<GalleryPostResult> =>
+      this.requestParsed('gallery.post', payload, GalleryPostResultSchema),
+    data: (roundKey: string, uuid: string): Promise<string | null> =>
+      this.requestParsed('gallery.data', { roundKey, uuid }, GalleryDataSchema).then((r) => r.data),
+    remove: (roundKey: string): Promise<boolean> =>
+      this.requestParsed('gallery.remove', { roundKey }, GalleryRemoveResultSchema).then((r) => r.removed),
+    report: (roundKey: string, uuid: string, reason: GalleryReportReason): Promise<boolean> =>
+      this.requestParsed('gallery.report', { roundKey, uuid, reason }, GalleryReportResultSchema).then((r) => r.reported),
+    // Filters a list the game already has, so every failure degrades to
+    // "nothing hidden" rather than an empty gallery.
+    hidden: (roundKey: string): Promise<string[]> => {
+      if (!this.user) return Promise.resolve([]);
+      return this.requestParsed('gallery.hidden', { roundKey }, GalleryHiddenSchema)
+        .then((r) => r.uuids)
+        .catch(() => []);
+    },
+    comments: (roundKey: string, uuid: string, before?: string): Promise<GalleryCommentsPage> =>
+      this.requestParsed('gallery.comments', { roundKey, uuid, ...(before ? { before } : {}) }, GalleryCommentsPageSchema)
+        .then((page) => ({ comments: parseRows<GalleryComment>(GalleryCommentSchema, page.comments), more: page.more })),
+    comment: (payload: { roundKey: string; uuid: string; text: string; nonce?: string }): Promise<GalleryComment> =>
+      this.requestParsed('gallery.comment', payload, GalleryCommentSchema),
+    deleteComment: (id: string): Promise<boolean> =>
+      this.requestParsed('gallery.deleteComment', { id }, GalleryDeleteCommentResultSchema).then((r) => r.deleted),
+    reportComment: (id: string, reason: GalleryReportReason): Promise<boolean> =>
+      this.requestParsed('gallery.reportComment', { id, reason }, GalleryReportResultSchema).then((r) => r.reported),
+    commentCounts: (roundKey: string): Promise<Record<string, number>> =>
+      this.requestParsed('gallery.commentCounts', { roundKey }, GalleryCommentCountsSchema)
+        .then((r) => r.counts)
+        .catch((error: unknown) => {
+          if (isUnsupportedError(error)) return {};
+          throw error;
+        }),
   };
 
   readonly showcase = {
@@ -1851,6 +2054,57 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
           throw error;
         });
     },
+    canWriteNote: (toUserUuid: string): Promise<VisitCanWriteNote> => {
+      if (!this.user) return Promise.resolve({ ok: false });
+      return this.request<unknown>('visits.canWriteNote', { toUserUuid })
+        .then((result) => {
+          const parsed = VisitCanWriteNoteSchema.safeParse(result);
+          return parsed.success ? parsed.data : { ok: false };
+        })
+        .catch(() => ({ ok: false }));
+    },
+    writeNote: (payload: { visitUuid: string; text: string }): Promise<VisitNote> =>
+      this.request<unknown>('visits.writeNote', { visitUuid: payload.visitUuid, text: payload.text }).then((result) => {
+        const parsed = VisitNoteSchema.safeParse(result);
+        if (!parsed.success) throw new Error('visits.writeNote: malformed result');
+        return parsed.data;
+      }),
+    deleteNote: (visitUuid: string): Promise<boolean> =>
+      this.request<unknown>('visits.deleteNote', { visitUuid }).then(
+        (result) => !!(result as { deleted?: unknown } | null)?.deleted
+      ),
+    reportNote: (visitUuid: string, reason: VisitNoteReportReason): Promise<boolean> =>
+      this.request<unknown>('visits.reportNote', { visitUuid, reason }).then(
+        (result) => !!(result as { reported?: unknown } | null)?.reported
+      ),
+    notes: (visitUuids: string[]): Promise<Record<string, VisitNote>> => {
+      if (visitUuids.length === 0) return Promise.resolve({});
+      return this.request<unknown>('visits.notes', { visitUuids: visitUuids.slice(0, VISIT_NOTES_MAX) }).then((result) => {
+        const raw = (result as { notes?: unknown } | null)?.notes;
+        const out: Record<string, VisitNote> = {};
+        if (raw && typeof raw === 'object') {
+          for (const [uuid, n] of Object.entries(raw as Record<string, unknown>)) {
+            const parsed = VisitNoteSchema.safeParse(n);
+            if (parsed.success && parsed.data.visitUuid === uuid) out[uuid] = parsed.data;
+          }
+        }
+        return out;
+      });
+    },
+    setPinned: (visitUuid: string, pinned: boolean): Promise<string[]> =>
+      this.request<unknown>('visits.setPinned', { visitUuid, pinned }).then((result) => {
+        const list = (result as { pinned?: unknown } | null)?.pinned;
+        return Array.isArray(list) ? list.filter((u): u is string => typeof u === 'string').slice(0, VISIT_PINS_MAX) : [];
+      }),
+    pinnedNotes: (ownerUuid: string): Promise<PinnedNote[]> =>
+      this.request<unknown>('visits.pinnedNotes', { ownerUuid }).then((result) =>
+        parseRows<PinnedNote>(PinnedNoteSchema, (result as { notes?: unknown } | null)?.notes).slice(0, VISIT_PINS_MAX)
+      ),
+    // Strict: reading a garbled answer as "open" would tell her notes are on when they aren't.
+    noteSettings: (): Promise<boolean> =>
+      this.requestParsed('visits.noteSettings', undefined, VisitNoteSettingsSchema).then((r) => r.open),
+    setNotesOpen: (open: boolean): Promise<boolean> =>
+      this.requestParsed('visits.setNotesOpen', { open }, VisitNoteSettingsSchema).then((r) => r.open),
   };
 
   readonly wallet = {
