@@ -16,6 +16,7 @@ import {
   readGuestEntries,
   type CarryOverOutcome,
 } from './guest-carryover';
+import { DEV_STORAGE_REQUEST, isDevStorageReport } from '../sdk/dev-storage';
 
 const GUEST_STORAGE_PREFIX = 'oddsrabbit:apps';
 // Guest saves for a game loaded through `?gameUrl=` (the playground, local
@@ -750,6 +751,15 @@ function setupBridge(iframe: HTMLIFrameElement, appSlug: string): void {
   // Game (child iframe) → host
   window.addEventListener('message', (event) => {
     if (event.source !== gameWindow) return;
+    // The game's browser storage, for the playground only (dev-storage.ts).
+    // Not a bridge message, and never relayed for a registered game.
+    if (devGameUrl && isDevStorageReport(event.data)) {
+      if (window.parent !== window) {
+        const { id, report } = event.data;
+        window.parent.postMessage({ type: 'host-dev-storage-report', id, report }, '*');
+      }
+      return;
+    }
     const parsed = BridgeRequestSchema.safeParse(event.data);
     if (!parsed.success) {
       log('msg from game: rejected by schema', event.data);
@@ -898,6 +908,14 @@ function setupBridge(iframe: HTMLIFrameElement, appSlug: string): void {
   } else {
     window.addEventListener('message', (event) => {
       if (event.source !== window.parent) return;
+      const data = event.data as { type?: unknown; id?: unknown } | null;
+      if (data?.type === 'host-dev-storage') {
+        // The playground asking what the game keeps in the browser.
+        if (devGameUrl && typeof data.id === 'string') {
+          gameWindow.postMessage({ type: DEV_STORAGE_REQUEST, id: data.id }, '*');
+        }
+        return;
+      }
       handleOuter('parent', event.data);
     });
   }

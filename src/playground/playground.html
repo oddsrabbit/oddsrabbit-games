@@ -148,6 +148,14 @@
             <button class="btn small" type="button" id="clear-saves">Clear saves</button>
           </details>
 
+          <details open>
+            <summary>Browser storage <span class="muted" id="browser-storage-count"></span></summary>
+            <p class="hint">What the game keeps in the browser on its own, outside OddsRabbit storage: names and sizes, read by the SDK inside the game.</p>
+            <p class="hint" id="browser-storage-hint" hidden>Data kept here doesn't follow the player to another device or into the app, and is lost when the browser clears site data. Saves and progress belong in <code>OR.storage</code>; a setting like mute is fine here.</p>
+            <ul class="rows" id="browser-storage"></ul>
+            <button class="btn small" type="button" id="check-storage">Check again</button>
+          </details>
+
           <details>
             <summary>Daily content</summary>
             <p class="hint">Round key to content, served by <code>OR.content.daily</code>. <code>*</code> answers any other round. Add <code>reveals</code> for <code>OR.content.reveal</code>.</p>
