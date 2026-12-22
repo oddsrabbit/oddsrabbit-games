@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>Connect Four</title>
+<link rel="stylesheet" href="./leaderboard.css" /><link rel="stylesheet" href="./match.css" />
+<style>
+  .c4-board { position: relative; width: min(100%, 480px); }
+  .c4-board svg { display: block; width: 100%; }
+  .c4-board .is-last { stroke: #fff; stroke-width: 0.8; }
+  .c4-board .is-fresh .is-last { animation: drop 0.35s ease-in; }
+  .c4-columns { position: absolute; inset: 0; display: flex; }
+  .c4-columns button { flex: 1; border: 0; background: none; cursor: pointer; }
+  .c4-columns button:disabled { cursor: default; }
+  @keyframes drop { from { transform: translateY(-60px); } }
+</style></head><body><script src="./game.js"></script></body></html>

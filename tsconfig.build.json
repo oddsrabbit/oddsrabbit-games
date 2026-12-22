@@ -6,5 +6,5 @@
 // in package.json would otherwise publish a `.d.ts` for every one of them.
 {
   "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "src/**/*.test.ts", "src/playground/**"]
+  "exclude": ["node_modules", "dist", "src/**/*.test.ts", "src/playground/**", "src/match/**"]
 }

@@ -24,7 +24,8 @@ export const GAME_INFO_SECTIONS = ['about', 'rate'] as const;
 export const GameInfoSectionSchema = z.enum(GAME_INFO_SECTIONS);
 export type GameInfoSection = z.infer<typeof GameInfoSectionSchema>;
 
-export const LIFECYCLE_EVENTS = ['pause', 'resume', 'terminating'] as const;
+/** `match-changed`: a turn changed hands in one of the player's matches (it doesn't say which). */
+export const LIFECYCLE_EVENTS = ['pause', 'resume', 'terminating', 'match-changed'] as const;
 export const AppLifecycleEventSchema = z.enum(LIFECYCLE_EVENTS);
 export type AppLifecycleEvent = z.infer<typeof AppLifecycleEventSchema>;
 
@@ -130,6 +131,8 @@ export const MATCH_ERROR_CODES = {
    * `message` says which, in words a player can read. Nothing was sent.
    */
   chatRefused: 'match/chat-refused',
+  /** This app isn't set up for multiplayer, or the `game` isn't one of its own. */
+  notAllowed: 'match/not-allowed',
   /** Signed out: every matches verb but `list` needs a signed-in player. */
   unauthorized: 'match/unauthorized',
 } as const;
@@ -639,7 +642,13 @@ export const BridgeRequestSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('matches.get'),
     correlationId: CorrelationId,
-    payload: z.object({ matchUuid: MatchUuid }),
+    payload: z.object({
+      matchUuid: MatchUuid,
+      // The version a poll already holds: answered `{ unchanged: true }` while
+      // the match is still at it. A host that predates the field drops it and
+      // sends the whole match, so it needs no capability of its own.
+      ifVersion: z.number().int().nonnegative().optional(),
+    }),
   }),
   z.object({
     type: z.literal('matches.move'),

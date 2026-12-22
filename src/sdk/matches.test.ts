@@ -645,3 +645,136 @@ test('watch with followRematch keeps a match that just ended, though nobody has 
   assert.equal(t.calls.length, 2, 'the other player may still say yes');
   stop();
 });
+
+// ---- a move with no answer
+
+const MOVE = { matchUuid: UUID, version: 1, move: { col: 3 } };
+
+function lostMove(found: () => Promise<unknown>) {
+  const t = fakeTransport((type) => (type === 'matches.move' ? reject('bridge/timeout') : found()));
+  const sdk = new OddsRabbitSDK(t.transport);
+  t.init();
+  return { sdk, calls: t.calls };
+}
+const landed = (seat: number, version: number) =>
+  Promise.resolve(wireView({ version, mySeat: 0, lastMove: { ply: 0, seat, move: { col: 3 }, scoreDelta: 0 } }));
+
+test('a timed-out move that landed resolves with the new view', async () => {
+  const { sdk } = lostMove(() => landed(0, 2));
+  assert.equal((await sdk.matches.move(MOVE)).version, 2);
+});
+
+test('a timed-out move that never landed rejects with the timeout, and is not resent', async () => {
+  const { sdk, calls } = lostMove(() => Promise.resolve(wireView({ version: 1 })));
+  await assert.rejects(sdk.matches.move(MOVE), { code: 'bridge/timeout' });
+  assert.deepEqual(calls.map((c) => c.type), ['matches.move', 'matches.get']);
+});
+
+test('a timed-out move in a match that has gone further is a version conflict', async () => {
+  const { sdk } = lostMove(() => landed(1, 3));
+  await assert.rejects(sdk.matches.move(MOVE), { code: MATCH_ERROR_CODES.versionConflict });
+});
+
+test('a timed-out move that cannot be checked rejects with the timeout, and keeps the verb', async () => {
+  const { sdk } = lostMove(() => reject('match/failed'));
+  await assert.rejects(sdk.matches.move(MOVE), { code: 'bridge/timeout' });
+  assert.equal(sdk.capabilities.has('matches.move'), true);
+});
+
+// ---- a create with no answer (the end card's Rematch hung on this)
+
+const CREATE = { game: 'connect4', maxPlayers: 2, invitees: [OTHER], open: false };
+const NEW = '33333333-3333-4333-8333-333333333333';
+
+function lostCreate(rows: unknown[]) {
+  const t = fakeTransport((type) => {
+    if (type === 'matches.create') return reject('bridge/timeout');
+    return Promise.resolve(type === 'matches.list' ? rows : wireView({ matchUuid: NEW, status: 'lobby', turnSeat: null }));
+  });
+  const sdk = new OddsRabbitSDK(t.transport);
+  t.init();
+  return { sdk, calls: t.calls };
+}
+const fresh = (over: Record<string, unknown> = {}) =>
+  wireView({ matchUuid: NEW, status: 'lobby', turnSeat: null, updatedAt: new Date().toISOString(), ...over });
+
+test('a timed-out create that landed opens the match it made', async () => {
+  const { sdk, calls } = lostCreate([wireView(), fresh()]);
+  assert.equal((await sdk.matches.create(CREATE)).matchUuid, NEW);
+  assert.deepEqual(calls.map((c) => c.type), ['matches.create', 'matches.list', 'matches.get']);
+});
+
+test('a create that landed before the phone slept is still found', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T12:00:00Z') });
+  const made = fresh();
+  const f = fakeTransport((type) => {
+    if (type === 'matches.create') {
+      t.mock.timers.setTime(Date.now() + 10 * 60_000);
+      return reject('bridge/timeout');
+    }
+    return Promise.resolve(type === 'matches.list' ? [made] : made);
+  });
+  const sdk = new OddsRabbitSDK(f.transport);
+  f.init();
+  assert.equal((await sdk.matches.create(CREATE)).matchUuid, NEW);
+});
+
+test('a timed-out create that never landed rejects, and is not mistaken for another match', async () => {
+  const { sdk, calls } = lostCreate([
+    wireView(), // same players, long ago
+    fresh({ mySeat: 1 }), // their challenge to us
+    fresh({ game: 'chess' }),
+    fresh({ matchmaking: true }),
+    fresh({ players: [{ seat: 0, uuid: UUID, username: 'me', status: 'joined', isSelf: true }] }),
+  ]);
+  await assert.rejects(sdk.matches.create(CREATE), { code: 'bridge/timeout' });
+  assert.deepEqual(calls.map((c) => c.type), ['matches.create', 'matches.list']);
+});
+
+// ---- watch: polls that carry a version, and being told to look
+
+const settled = () => new Promise<void>((r) => setImmediate(r));
+
+test('watch sends the version it holds, and keeps its view when nothing changed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const answers: unknown[] = [wireView({ version: 4 }), { unchanged: true }, wireView({ version: 5 })];
+  const f = fakeTransport(() => Promise.resolve(answers.shift()));
+  const sdk = new OddsRabbitSDK(f.transport);
+  f.init();
+  const seen: number[] = [];
+  const stop = sdk.matches.watch(UUID, (view) => seen.push(view.version));
+  await settled();
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual(seen, [4]);
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.deepEqual(seen, [4, 5]);
+  assert.deepEqual(
+    f.calls.map((c) => (c.payload as { ifVersion?: number }).ifVersion),
+    [undefined, 4, 4]
+  );
+  stop();
+});
+
+test('match-changed makes watch look at once, and again if a request was already out', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fakeTransport(() => Promise.resolve(wireView({ version: 1 })));
+  const sdk = new OddsRabbitSDK(f.transport);
+  f.init();
+  const stop = sdk.matches.watch(UUID, () => undefined);
+  f.fire('match-changed'); // the first request is still out
+  await settled();
+  assert.equal(f.calls.length, 2);
+  await settled();
+  f.fire('match-changed');
+  assert.equal(f.calls.length, 3);
+  await settled();
+  // One timer, not one per nudge.
+  t.mock.timers.tick(5000);
+  assert.equal(f.calls.length, 4);
+  await settled();
+  stop();
+  f.fire('match-changed');
+  assert.equal(f.calls.length, 4);
+});

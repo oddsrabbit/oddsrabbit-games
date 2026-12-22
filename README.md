@@ -29,6 +29,7 @@ src/sdk/        The SDK loaded inside app iframes                 (public)
 src/schemas/    Zod schemas — single source of truth for the bridge (public)
 src/ui/         Shared leaderboard + season-board UI              (public)
 src/host/       Sandbox host page that loads dev appUrls          (public)
+src/match/      Shared screens for turn-based match games, bundled into each game
 2048/           2048 port — the public example game               (public)
 rabbit-words/   RabbitWords — daily word guess
 rabbit-globe/   RabbitGlobe — daily photo-pin geo-guess (Leaflet map)

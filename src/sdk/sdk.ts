@@ -1,4 +1,5 @@
 import {
+  MATCH_ERROR_CODES,
   MATCH_SEARCH_MIN_CHARS,
   FriendScoreSchema,
   TopScoreEntrySchema,
@@ -110,7 +111,7 @@ import {
   type WalletItem,
   type WalletSpendResult,
 } from '../schemas/messages';
-import { BridgeTransport, type LifecycleHandler } from './transport';
+import { BridgeTransport, TIMEOUT_CODE, type LifecycleHandler } from './transport';
 
 export type {
   FriendScore,
@@ -490,9 +491,11 @@ function parseRows<T>(
 }
 
 // Boot-path cap for content.daily: if the host never answers (silent drop of an
-// unknown message type — the transport has no global timeout), resolve null so
+// unknown message type — the transport sets no limit for this verb), resolve null so
 // the app can fall back to bundled content instead of hanging.
 const CONTENT_DAILY_TIMEOUT_MS = 4000;
+/** How far a phone's clock may be off the server's when looking for a match just created. */
+const CREATE_CLOCK_SLACK_MS = 60_000;
 
 /** `followRematch` poll interval on a finished match: an answer, not a move. */
 const MATCH_REMATCH_WATCH_INTERVAL_MS = 15000;
@@ -777,6 +780,9 @@ export interface OddsRabbitGlobal {
      * seat has accepted. Rejects `match/not-connected` for someone who can't
      * be challenged by this creator, and `match/invite-limit` when they
      * already have too many unanswered challenges out to strangers.
+     *
+     * If the host never answers, the SDK looks for the new match in the list:
+     * found, it resolves as usual, else it rejects `bridge/timeout`.
      */
     create(payload: MatchCreatePayload): Promise<MatchView>;
     /**
@@ -798,6 +804,8 @@ export interface OddsRabbitGlobal {
      * stale (refetch, re-render, let the player decide again),
      * `match/not-your-turn`, or `match/illegal-move` (the message says why).
      * Resolves the post-move view, already advanced to the next seat.
+     * With no answer in 35 s it checks whether the move landed: if so it
+     * resolves as usual, else it rejects `bridge/timeout` and is safe to resend.
      */
     move(payload: MatchMovePayload): Promise<MatchView>;
     /**
@@ -891,7 +899,8 @@ export interface OddsRabbitGlobal {
      * stored once; it comes back on the stored message. Resolves that
      * message. Rejects `match/chat-refused` when the platform would refuse it
      * in Chat too (muted, blocked, moderation, sending too fast) — show the
-     * `message`. Allowed after the match ends.
+     * `message`. Allowed after the match ends. With no answer in 35 s it
+     * rejects `bridge/timeout`: send again with the same `nonce`.
      *
      * Gate on `capabilities.has('matches.chatSend')`.
      */
@@ -1507,7 +1516,7 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
     // Validate the inbound shape — a missing/old host handler or a malformed
     // response resolves to null so the app falls back to bundled content rather
     // than rendering a broken board. A host that drops the message silently
-    // (no response at all — the transport has no global timeout) would hang the
+    // (no response at all — the transport sets no limit for this verb) would hang the
     // promise forever; since this sits on the fresh-game boot path, race it
     // against a timeout so boot can always fall back to bundled content.
     daily: (payload: { roundKey: string }): Promise<DailyContent | null> => {
@@ -1567,9 +1576,41 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
     });
   }
 
+  /** One poll of a match: `held` itself when the host says nothing has changed. */
+  private pollMatch(matchUuid: string, held: MatchView | null): Promise<MatchView> {
+    if (!held) return this.matches.get({ matchUuid });
+    return this.request<unknown>('matches.get', { matchUuid, ifVersion: held.version }).then((result) => {
+      if ((result as { unchanged?: unknown } | null)?.unchanged === true) return held;
+      const parsed = MatchViewSchema.safeParse(result);
+      if (!parsed.success) throw new Error('matches.get: malformed match view');
+      return parsed.data;
+    });
+  }
+
   readonly matches = {
-    create: (payload: MatchCreatePayload): Promise<MatchView> =>
-      this.requestMatchView('matches.create', payload),
+    // No answer doesn't mean no match: open the one it made rather than have
+    // the player challenge the same people twice.
+    create: (payload: MatchCreatePayload): Promise<MatchView> => {
+      // From the tap, not back from now: a phone that slept waits far longer.
+      const since = Date.now() - CREATE_CLOCK_SLACK_MS;
+      return this.requestMatchView('matches.create', payload).catch(async (error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code !== TIMEOUT_CODE) throw error;
+        const rows = await this.matches.list({ status: 'active' }).catch((): MatchSummary[] => []);
+        const made = rows.find(
+          (row) =>
+            row.mySeat === 0 && // the creator's seat
+            !row.matchmaking &&
+            row.game === payload.game &&
+            row.maxPlayers === payload.maxPlayers &&
+            Date.parse(row.updatedAt) >= since &&
+            (payload.invitees ?? []).every((uuid) => row.players.some((p) => p.uuid === uuid))
+        );
+        if (!made) throw error;
+        return this.matches.get({ matchUuid: made.matchUuid }).catch(() => {
+          throw error;
+        });
+      });
+    },
     join: (payload: MatchJoinPayload): Promise<MatchView> =>
       this.requestMatchView('matches.join', payload),
     // Authenticated, so a signed-out viewer is answered here rather than by a
@@ -1580,8 +1621,21 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
     },
     get: (payload: { matchUuid: string }): Promise<MatchView> =>
       this.requestMatchView('matches.get', payload),
+    // No answer doesn't mean no move, so look before saying it failed.
     move: (payload: MatchMovePayload): Promise<MatchView> =>
-      this.requestMatchView('matches.move', payload),
+      this.requestMatchView('matches.move', payload).catch(async (error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code !== TIMEOUT_CODE) throw error;
+        const view = await this.matches.get({ matchUuid: payload.matchUuid }).catch(() => {
+          throw error;
+        });
+        // Not there. Sending it again is safe: `version` lets only one through.
+        if (view.version === payload.version) throw error;
+        if (view.version === payload.version + 1 && view.lastMove?.seat === view.mySeat) return view;
+        throw {
+          code: MATCH_ERROR_CODES.versionConflict,
+          message: 'The match has changed since you last looked.',
+        };
+      }),
     resign: (payload: { matchUuid: string }): Promise<MatchView> =>
       this.requestMatchView('matches.resign', payload),
     // Rejects rather than degrading, like every other write: a game has to
@@ -1647,7 +1701,9 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
       let stopped = false;
       let paused = false;
       let inFlight = false;
-      let lastVersion: number | null = null;
+      /** Told to look while a request was out, which may have been answered too early. */
+      let again = false;
+      let last: MatchView | null = null;
       let timer: ReturnType<typeof setTimeout> | null = null;
       // When the first finished view arrived, for `followRematch`'s cap.
       let finishedSeenAt: number | null = null;
@@ -1668,13 +1724,13 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
 
       const tick = (): void => {
         if (stopped || paused || inFlight) return;
+        clearTimer();
         inFlight = true;
-        this.matches
-          .get({ matchUuid })
+        this.pollMatch(matchUuid, last)
           .then((view) => {
             if (stopped) return;
-            if (view.version !== lastVersion) {
-              lastVersion = view.version;
+            if (view.version !== last?.version) {
+              last = view;
               onChange(view);
             }
             // Deliver the terminal view, then let go: nothing about a finished
@@ -1708,7 +1764,12 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
           })
           .then(() => {
             inFlight = false;
-            schedule();
+            if (again) {
+              again = false;
+              tick();
+            } else {
+              schedule();
+            }
           });
       };
 
@@ -1731,6 +1792,11 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
       const offResume = this.transport.onLifecycle('resume', () => {
         if (!documentHidden()) resume();
       });
+      // The host heard that a turn changed hands: don't wait for the next poll.
+      const offChanged = this.transport.onLifecycle('match-changed', () => {
+        if (inFlight) again = true;
+        else tick();
+      });
       const onVisibility = (): void => {
         if (documentHidden()) pause();
         else resume();
@@ -1745,6 +1811,7 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
         clearTimer();
         offPause();
         offResume();
+        offChanged();
         if (typeof document !== 'undefined') {
           document.removeEventListener('visibilitychange', onVisibility);
         }
