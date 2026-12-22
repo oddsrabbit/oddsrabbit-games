@@ -95,6 +95,15 @@ test('a table with an open seat has a code the SDK accepts, and starts once it f
   assert.equal(get(made.matchUuid).status, 'active');
 });
 
+test('leaving a table that has just started changes nothing', () => {
+  const { server, get, run } = setup();
+  const made = MatchViewSchema.parse(server.handle('matches.quick', { game: 'connect4' }));
+  run();
+  const left = MatchViewSchema.parse(server.handle('matches.resign', { matchUuid: made.matchUuid, onlyIfLobby: true }));
+  assert.equal(left.status, 'active');
+  assert.equal(get(made.matchUuid).status, 'active');
+});
+
 test('a move that says `again` keeps the turn', () => {
   const { server, get, changes } = setup({ rules: { ...rules, apply: (s, seat, mv) => ({ ...rules.apply(s, seat, mv), again: mv.col === 6 }) } });
   const m = server.add([pip]);

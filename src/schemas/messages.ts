@@ -669,7 +669,13 @@ export const BridgeRequestSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('matches.resign'),
     correlationId: CorrelationId,
-    payload: z.object({ matchUuid: MatchUuid }),
+    payload: z.object({
+      matchUuid: MatchUuid,
+      // Leave a table that hasn't started. If it has by now, nothing changes
+      // and the answer is the live view. A host that predates the field drops
+      // it and resigns, so check the status first as well.
+      onlyIfLobby: z.boolean().optional(),
+    }),
   }),
   // Remind the seat on turn that it is their move (a push). Only from a
   // waiting player, once the turn is a day old, and at most once a day per

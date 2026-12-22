@@ -812,8 +812,13 @@ export interface OddsRabbitGlobal {
      * Leave the match. Ends a 2-player match; a larger table plays on without
      * you. For a viewer whose `mySeatStatus` is `invited` this is DECLINE: an
      * invite-only lobby closes (`abandoned`), an open one frees the seat.
+     *
+     * Pass `onlyIfLobby: true` when the player is leaving a table that hasn't
+     * started: if it starts first, nothing changes and this resolves the live
+     * view (`status: 'active'`). A host that predates the field resigns
+     * anyway, so check the status first as well.
      */
-    resign(payload: { matchUuid: string }): Promise<MatchView>;
+    resign(payload: { matchUuid: string; onlyIfLobby?: boolean }): Promise<MatchView>;
     /**
      * Push the seat on turn a reminder that it is their move. Only from a
      * waiting player (not the seat on turn), once the turn is a day old
@@ -1636,7 +1641,7 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
           message: 'The match has changed since you last looked.',
         };
       }),
-    resign: (payload: { matchUuid: string }): Promise<MatchView> =>
+    resign: (payload: { matchUuid: string; onlyIfLobby?: boolean }): Promise<MatchView> =>
       this.requestMatchView('matches.resign', payload),
     // Rejects rather than degrading, like every other write: a game has to
     // know the reminder did not go, and a malformed answer is a host bug.

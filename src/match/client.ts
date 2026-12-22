@@ -396,7 +396,14 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
         text: `${at(hostOf(m), 'They')} won’t get a notification; the game just closes. To stop challenges from people you don’t follow, turn on “Only People I Follow Can Challenge Me” in your OddsRabbit settings.`,
         confirmLabel: 'Decline',
       },
-      () => OR.matches.resign({ matchUuid: m.matchUuid }).then(backToList, (e: unknown) => fail(e, 'Couldn’t decline.'))
+      () => leaveLobby(m.matchUuid).then(
+        (view) => {
+          if (view.status !== 'active') return backToList();
+          enterMatch(view); // accepted on another device
+          toast(alreadyStarted(view));
+        },
+        (e: unknown) => fail(e, 'Couldn’t decline.')
+      )
     );
   }
 
@@ -686,6 +693,18 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     );
   }
 
+  const alreadyStarted = (view: MatchView): string => `Your game has already started — ${startedText(view)}`;
+
+  /**
+   * Leave a table that hasn't started. Answers the live view, and leaves
+   * nothing, when it has. The server decides (`onlyIfLobby`); looking first
+   * covers hosts that predate the field and would forfeit the game.
+   */
+  async function leaveLobby(matchUuid: string): Promise<MatchView> {
+    const now = await OR.matches.get({ matchUuid });
+    return now.status === 'active' ? now : OR.matches.resign({ matchUuid, onlyIfLobby: true });
+  }
+
   function resign(): void {
     const m = match;
     if (!m) return;
@@ -699,18 +718,11 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
           ? { title: 'Close this table?', confirmLabel: 'Close table', text: 'Nobody will be able to join it, and anyone already seated is told it was closed.' }
           : { title: 'Leave this table?', confirmLabel: 'Leave', text: 'The seat opens up again for someone else.' };
     const send = async (): Promise<void> => {
-      if (lobby) {
-        // Someone may have sat down since: leaving now would forfeit a live game.
-        const now = await OR.matches.get({ matchUuid: m.matchUuid });
-        if (now.status === 'active') {
-          if (isCurrent(now)) applyView(now);
-          toast(`Your game has already started — ${startedText(now)}`);
-          return;
-        }
-      }
-      const view = await OR.matches.resign({ matchUuid: m.matchUuid });
+      const view = await (lobby ? leaveLobby(m.matchUuid) : OR.matches.resign({ matchUuid: m.matchUuid }));
+      const started = lobby && view.status === 'active';
+      if (started) toast(alreadyStarted(view));
       if (match?.matchUuid !== m.matchUuid) return;
-      if (lobby) backToList();
+      if (lobby && !started) backToList();
       else if (isCurrent(view)) applyView(view);
     };
     dialogs.confirm({ ...words, danger: true }, () => {

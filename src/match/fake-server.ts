@@ -136,6 +136,7 @@ export class FakeMatches<S> {
         return this.view(m);
       }
       case 'resign':
+        if (payload.onlyIfLobby && m.status !== 'lobby') return this.view(m);
         if (m.status === 'lobby') {
           m.status = 'abandoned';
           this.touch(m);
