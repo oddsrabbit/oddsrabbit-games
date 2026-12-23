@@ -1,0 +1,64 @@
+/* Four in a Row, over the shared match screens (../src/match/match.css): the
+   same maple and oak as Chinese Checkers. */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./fonts/bricolage-grotesque-800-latin.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+:root {
+  --display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --band: #e9c98f;
+}
+html[data-theme="dark"] {
+  --band: #ad8855;
+}
+
+/* The match screen sits on an oak table, edge to edge in a wide window too. */
+html[data-screen="match"] {
+  --table:
+    repeating-linear-gradient(180deg, rgb(0 0 0 / 0) 0 95px, rgb(92 56 24 / 0.22) 95px 96px, rgb(255 240 210 / 0.18) 96px 97px),
+    linear-gradient(180deg, #d8b685 0%, #cda673 100%);
+  --muted: #5e4730;
+  --line: #b99366;
+  /* Darker on oak so "Your move" keeps 4.5:1. */
+  --turn: #1d5236;
+  --oddsrabbit-edge-top: #d8b685;
+}
+html[data-theme="dark"][data-screen="match"] {
+  --table:
+    repeating-linear-gradient(180deg, rgb(0 0 0 / 0) 0 95px, rgb(0 0 0 / 0.35) 95px 96px, rgb(255 220 170 / 0.06) 96px 97px),
+    linear-gradient(180deg, #3d2a1a 0%, #2f2014 100%);
+  --muted: #c9b294;
+  --line: #5a4129;
+  --turn: #43a97a;
+  --oddsrabbit-edge-top: #3d2a1a;
+}
+html[data-screen="match"], html[data-screen="match"] body { background: var(--table); background-attachment: fixed; }
+
+/* Which counter is whose, beside the name. */
+.player-score::before {
+  content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%;
+  background: #7a4a2b; box-shadow: 0 0 0 1.5px #fffaf0;
+}
+.player[data-seat="1"] .player-score::before { background: #c9602f; }
+
+.four-board { width: 100%; height: 100%; max-width: 520px; }
+.four-board svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 8px 10px rgb(60 35 10 / 0.28)); }
+.column { cursor: pointer; outline: none; }
+.column[aria-disabled="true"] { cursor: default; }
+.column:focus-visible { stroke: var(--accent); stroke-width: 3; }
+.is-dropping { animation: drop var(--time) cubic-bezier(0.5, 0, 0.9, 0.6), settle 0.16s var(--time) ease-out; }
+.is-hovering { animation: bob 1.4s ease-in-out infinite; }
+.win-line { animation: shine 0.4s 0.35s ease-out backwards; }
+@keyframes drop { from { transform: translateY(var(--from)); } }
+@keyframes settle { 50% { transform: translateY(-5px); } }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+@keyframes shine { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .is-dropping, .is-hovering, .win-line { animation: none; }
+}
+
+.four-actions { display: flex; gap: 8px; width: 100%; max-width: 520px; margin: 0 auto; }
+.four-actions .subtle { flex: 1; font-size: 15px; font-weight: 700; }
+.four-actions .primary { flex: 2; padding: 13px 16px; font-size: 16px; }

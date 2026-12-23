@@ -13,8 +13,10 @@ export const opponentsOf = (m: AnyMatch): MatchPlayer[] => m.players.filter((p) 
 export const playerAt = (m: AnyMatch, seat: number | null): MatchPlayer | null =>
   m.players.find((p) => p.seat === seat) ?? null;
 export const hostOf = (m: AnyMatch): MatchPlayer | null => playerAt(m, 0);
-export const at = (p: { username: string } | null | undefined, otherwise = 'Someone'): string =>
-  p ? `@${p.username}` : otherwise;
+/** The computer's seat in a game on this device (computer.ts). It has a name, not a username. */
+export const COMPUTER_UUID = 'computer';
+export const at = (p: { username: string; uuid?: string } | null | undefined, otherwise = 'Someone'): string =>
+  p ? (p.uuid === COMPUTER_UUID ? p.username : `@${p.username}`) : otherwise;
 export const nameOf = (p: MatchPlayer | null): string => (p?.isSelf ? 'You' : at(p));
 export const activeCount = (m: AnyMatch): number => m.players.filter((p) => p.status === 'joined').length;
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

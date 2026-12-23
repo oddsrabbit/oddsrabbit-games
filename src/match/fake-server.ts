@@ -3,15 +3,9 @@
 // Never shipped in a game. The other seats play themselves.
 
 import { MATCH_CLAIM_AFTER_SECONDS, MATCH_ERROR_CODES, MATCH_NUDGE_AFTER_SECONDS } from '../schemas/messages';
+import type { GameRules } from './types';
 
-export interface FakeRules<S> {
-  initial(seats: number): S;
-  /** Throws an Error with the reason when the move isn't legal. `again` keeps the turn. */
-  apply(state: S, seat: number, move: Record<string, unknown>): { state: S; again?: boolean };
-  /** Null while the game goes on; `winner: null` is a draw. */
-  outcome(state: S): { winner: number | null } | null;
-  /** What a seat may see. */
-  view(state: S, seat: number): Record<string, unknown>;
+export interface FakeRules<S> extends GameRules<S> {
   /** A move for the players this server plays. */
   choose(state: S, seat: number): Record<string, unknown>;
 }

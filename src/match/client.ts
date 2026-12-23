@@ -7,6 +7,7 @@
 
 import type { MatchLastMove, MatchPlayer, MatchSummary, MatchView, OddsRabbitGlobal } from '../sdk/sdk';
 import { canChat, createChat } from './chat';
+import { createLocalGames } from './computer';
 import { createDialogs } from './dialog';
 import { avatar, button, clear, el, find, reducedMotion } from './dom';
 import { frameHtml } from './frame';
@@ -27,7 +28,7 @@ const BUSY = 3;
 const RESULT_LABEL = { won: 'Won', lost: 'Lost', draw: 'Draw', resigned: 'Resigned', closed: 'Closed' } as const;
 const RESULT_CLASS = { won: 'is-up', lost: 'is-down', draw: 'is-even', resigned: 'is-down', closed: 'is-even' } as const;
 
-type Screen = 'list' | 'choose' | 'new' | 'match';
+type Screen = 'list' | 'choose' | 'new' | 'computer' | 'match';
 
 export async function startMatchGame(game: MatchGame, root: HTMLElement = document.body): Promise<void> {
   const sdk = (window as { OddsRabbit?: OddsRabbitGlobal }).OddsRabbit;
@@ -51,6 +52,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     list: find('.screen-list'),
     choose: find('.screen-choose'),
     new: find('.screen-new'),
+    computer: find('.screen-computer'),
     match: find('.screen-match'),
   };
   const listBody = find('.match-list');
@@ -109,6 +111,34 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
   const picker = createInvitePicker(OR, game, toast);
   const has = (verb: string): boolean => OR.capabilities.has(verb);
 
+  /** Games with people: needs an account and a host with the matches verbs. */
+  const online = has('matches.get') && !!OR.user;
+  const local = game.computer
+    ? createLocalGames(game.computer, {
+        gameId: game.id,
+        key: `match.${slug}.computer.${OR.user?.uuid ?? 'guest'}`,
+        adopt: OR.user ? `match.${slug}.computer.guest` : undefined,
+        me: OR.user ? { uuid: OR.user.uuid, username: OR.user.username, avatar: OR.user.avatar } : null,
+        storage: (() => { try { return localStorage; } catch { return null; } })(),
+      })
+    : null;
+  const isLocal = (m: { matchUuid: string }): boolean => !!local?.has(m.matchUuid);
+  /** `OR.matches`, with games against the computer answered here. */
+  const matches = {
+    list: async (): Promise<MatchSummary[]> => [
+      ...(online ? await OR.matches.list({ status: 'all', limit: 100 }) : []),
+      ...(local?.list() ?? []),
+    ],
+    get: async (matchUuid: string): Promise<MatchView> =>
+      local?.has(matchUuid) ? local.get(matchUuid) : OR.matches.get({ matchUuid }),
+    move: async (m: MatchView, move: Record<string, unknown>): Promise<MatchView> =>
+      local && isLocal(m) ? local.move(m.matchUuid, move) : OR.matches.move({ matchUuid: m.matchUuid, version: m.version, move }),
+    resign: async (matchUuid: string): Promise<MatchView> =>
+      local?.has(matchUuid) ? local.resign(matchUuid) : OR.matches.resign({ matchUuid }),
+    watch: (matchUuid: string, onView: (view: MatchView) => void): (() => void) =>
+      local?.has(matchUuid) ? local.watch(matchUuid, onView) : OR.matches.watch(matchUuid, onView, { followRematch: true }),
+  };
+
   function showScreen(name: Screen): void {
     screen = name;
     for (const key of Object.keys(screens) as Screen[]) screens[key].hidden = key !== name;
@@ -130,7 +160,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
 
   function loadList(quiet = false): Promise<void> {
     if (!quiet) listStatus.textContent = 'Loading…';
-    return OR.matches.list({ status: 'all', limit: 100 }).then(
+    return matches.list().then(
       (next) => {
         rows = next;
         listStatus.textContent = '';
@@ -138,6 +168,10 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
       },
       (error: unknown) => {
         if (!quiet) listStatus.textContent = errorText(error, 'Couldn’t load your games.');
+        if (!local) return;
+        // Games against the computer don't need the server.
+        rows = [...rows.filter((m) => !isLocal(m)), ...local.list()];
+        renderList();
       }
     );
   }
@@ -162,7 +196,8 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     if (signature === listSignature && listBody.firstChild) return;
     listSignature = signature;
 
-    const mine = sorted.filter(isMine);
+    const people = sorted.filter((m) => !isLocal(m));
+    const mine = people.filter(isMine);
     const scroll = listBody.scrollTop;
     clear(listBody);
     if (mine[0]) {
@@ -174,17 +209,18 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
       listBody.appendChild(el('h2', 'group-title', title));
       found.forEach((m) => listBody.appendChild(draw(m)));
     };
-    group('Challenges', sorted.filter(isChallenge), renderChallenge);
+    group('Challenges', people.filter(isChallenge), renderChallenge);
     group('Also your move', mine.slice(1), renderRow);
-    group('Their move', sorted.filter((m) => m.status === 'active' && !m.isMyTurn && !isOut(m)), renderRow);
-    group('Waiting for players', sorted.filter((m) => m.status === 'lobby' && !isChallenge(m)), renderRow);
-    group('Finished', sorted.filter(isDone), renderResult);
+    group('Their move', people.filter((m) => m.status === 'active' && !m.isMyTurn && !isOut(m)), renderRow);
+    group('Waiting for players', people.filter((m) => m.status === 'lobby' && !isChallenge(m)), renderRow);
+    group('Against the computer', sorted.filter(isLocal), renderRow);
+    group('Finished', people.filter(isDone), renderResult);
     listBody.scrollTop = scroll;
   }
 
   function renderRecord(): void {
     const node = find('.record');
-    const r = recordOf(rows);
+    const r = recordOf(rows.filter((m) => !isLocal(m)));
     node.hidden = !r;
     if (!r) return;
     clear(node);
@@ -344,7 +380,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
         if (spotLoading === key) spotLoading = '';
         const card = listBody.querySelector<HTMLElement>('.spotlight');
         const row = rows.find((r) => r.matchUuid === m.matchUuid);
-        if (row && card?.dataset.uuid === m.matchUuid) card.replaceWith(renderSpotlight(row, rows.filter(isMine).length));
+        if (row && card?.dataset.uuid === m.matchUuid) card.replaceWith(renderSpotlight(row, rows.filter((r) => isMine(r) && !isLocal(r)).length));
       });
   }
 
@@ -504,7 +540,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
   // ---- a match
 
   const openMatch = (uuid: string): Promise<void> =>
-    OR.matches.get({ matchUuid: uuid }).then(enterMatch, (e: unknown) => fail(e, 'Couldn’t open that game.'));
+    matches.get(uuid).then(enterMatch, (e: unknown) => fail(e, 'Couldn’t open that game.'));
 
   function enterMatch(view: MatchView): void {
     dialogs.close();
@@ -516,7 +552,8 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     showScreen('match');
     applyView(view);
     board?.resize?.();
-    chat.start(view);
+    if (isLocal(view)) find('.chat-button').hidden = true;
+    else chat.start(view);
     watch(view.matchUuid);
   }
 
@@ -526,7 +563,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
 
   function watch(uuid: string): void {
     stopWatch?.();
-    stopWatch = OR.matches.watch(uuid, (view) => {
+    stopWatch = matches.watch(uuid, (view) => {
       const before = match;
       if (!before || !isCurrent(view) || view.version === before.version) return;
       applyView(view);
@@ -536,7 +573,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
         toast(`${before.matchmaking ? `Matched with ${opponentNames(view)}` : 'Game on'} — ${startedText(view)}`);
       } else if (!before.isMyTurn && view.isMyTurn) haptic('light');
       announceRematch(before, view);
-    }, { followRematch: true });
+    });
   }
 
   /** The one way a view reaches the screen. */
@@ -551,7 +588,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     renderPlayers(view);
     renderTurn(view);
     renderLobby(view);
-    chat.update(view);
+    if (!isLocal(view)) chat.update(view);
 
     const ply = view.lastMove?.ply ?? -1;
     const fresh = ply > shownPly;
@@ -584,7 +621,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     showBoard(false);
     const here = (): boolean => match?.matchUuid === from.matchUuid;
     try {
-      const view = await OR.matches.move({ matchUuid: from.matchUuid, version: from.version, move });
+      const view = await matches.move(from, move);
       if (here()) sending = false;
       if (isCurrent(view)) applyView(view);
       // The reply to this move got here first, drawn while the board was locked.
@@ -597,7 +634,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
       const code = errorCode(error);
       if (code === 'match/version-conflict' || code === 'match/not-your-turn') {
         toast('The game moved on — refreshing.', true);
-        const view = await OR.matches.get({ matchUuid: from.matchUuid }).catch(() => null);
+        const view = await matches.get(from.matchUuid).catch(() => null);
         if (view && isCurrent(view)) applyView(view);
         else showBoard(false);
         return false;
@@ -711,14 +748,14 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     const lobby = m.status === 'lobby';
     const mine = meIn(m)?.seat === 0;
     const words = !lobby
-      ? { title: 'Resign this game?', confirmLabel: 'Resign', text: activeCount(m) > 2 ? 'You leave the game and the others play on. This can’t be undone.' : 'Your opponent wins. This can’t be undone.' }
+      ? { title: 'Resign this game?', confirmLabel: 'Resign', text: activeCount(m) > 2 ? 'You leave the game and the others play on. This can’t be undone.' : isLocal(m) ? 'The computer wins this one.' : 'Your opponent wins. This can’t be undone.' }
       : m.matchmaking
         ? { title: 'Stop looking?', confirmLabel: 'Stop looking', text: 'You won’t be matched with anyone for this table.' }
         : mine
           ? { title: 'Close this table?', confirmLabel: 'Close table', text: 'Nobody will be able to join it, and anyone already seated is told it was closed.' }
           : { title: 'Leave this table?', confirmLabel: 'Leave', text: 'The seat opens up again for someone else.' };
     const send = async (): Promise<void> => {
-      const view = await (lobby ? leaveLobby(m.matchUuid) : OR.matches.resign({ matchUuid: m.matchUuid }));
+      const view = await (lobby ? leaveLobby(m.matchUuid) : matches.resign(m.matchUuid));
       const started = lobby && view.status === 'active';
       if (started) toast(alreadyStarted(view));
       if (match?.matchUuid !== m.matchUuid) return;
@@ -733,7 +770,8 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
   function renderBars(view: MatchView): void {
     const waiting = view.status === 'active' && !view.isMyTurn && !isOut(view);
     find('.wait-bar').hidden = !waiting;
-    find('.wait-text').textContent = `${at(playerAt(view, view.turnSeat), 'They')}’s move — we’ll let you know when it’s yours.`;
+    const other = at(playerAt(view, view.turnSeat), 'They');
+    find('.wait-text').textContent = isLocal(view) ? `${other} is thinking…` : `${other}’s move — we’ll let you know when it’s yours.`;
     find('.review-bar').hidden = !(view.status === 'finished' && reviewing);
     find('.review-text').textContent = [RESULT_LABEL[resultOf(view)], game.endReason?.(view)].filter(Boolean).join(' · ');
   }
@@ -809,9 +847,17 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
 
   // ---- the result, and what's next
 
+  /** The game that ended in front of the player: its last move is seen before the result covers it. */
+  let freshResult: string | null = null;
+
   function renderOver(view: MatchView, justEnded: boolean): void {
     const done = view.status === 'finished' || view.status === 'abandoned';
     over.hidden = !done || reviewing;
+    // A resignation or a claim leaves no last move to look at.
+    const played = view.lastMove?.move.type !== 'claim' && !view.players.some((p) => p.status === 'resigned');
+    if (justEnded && played) freshResult = view.matchUuid;
+    if (reviewing) freshResult = null;
+    over.classList.toggle('is-fresh', freshResult === view.matchUuid);
     if (!done) return;
     const closed = view.status === 'abandoned';
     const result = resultOf(view);
@@ -873,7 +919,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     const next = rm?.nextMatchUuid ?? null;
     const asked = !!rm && !next && rm.mine;
     const theirs = !!rm && !next && !rm.mine && rm.theirs;
-    const waiting = finished ? rows.filter((r) => r.matchUuid !== view.matchUuid && isMine(r)).length : 0;
+    const waiting = finished ? rows.filter((r) => r.matchUuid !== view.matchUuid && isMine(r) && !isLocal(r)).length : 0;
     const swamped = waiting >= BUSY;
 
     find('.busy-button').hidden = !swamped;
@@ -886,12 +932,12 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     find('.rematch-theirs-text').textContent = `Starts right away. Not today? Just leave it: ${who} isn’t told either way.`;
     find('.rematch-hint').hidden = !rm || !!next || asked || theirs || swamped;
     rematchButton.hidden = !finished || asked || theirs;
-    rematchButton.textContent = next ? 'Go to the new game' : rm ? `Play ${who} again` : 'Rematch';
+    rematchButton.textContent = next ? 'Go to the new game' : rm ? `Play ${who} again` : isLocal(view) ? 'Play again' : 'Rematch';
     rematchButton.className = `rematch-button ${swamped && !next ? 'over-outline' : 'primary'}`;
     for (const b of [rematchButton, find<HTMLButtonElement>('.rematch-undo'), find<HTMLButtonElement>('.rematch-accept')]) {
       b.disabled = answering || busy;
     }
-    find('.find-new-button').hidden = !finished || swamped || !has('matches.quick') || game.minSeats > 2;
+    find('.find-new-button').hidden = !finished || swamped || isLocal(view) || !has('matches.quick') || game.minSeats > 2;
   }
 
   function announceRematch(before: MatchView, view: MatchView): void {
@@ -937,7 +983,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     const rm = rematchOf(m);
     if (rm?.nextMatchUuid) void openMatch(rm.nextMatchUuid);
     else if (rm) answerRematch(true);
-    else void begin(() => challengeAgain(m), 'Couldn’t set up the rematch.');
+    else void begin(async () => (local && isLocal(m) ? local.again(m.matchUuid) : challengeAgain(m)), 'Couldn’t set up the rematch.');
   }
 
   /** New challenges to the same players. Whoever can't be invited gets a seat with a code. */
@@ -969,6 +1015,14 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     });
   }
 
+  function undo(): void {
+    const m = match;
+    if (!local || !m || !isLocal(m) || sending) return;
+    const view = local.undo(m.matchUuid);
+    shownPly = view.lastMove?.ply ?? -1;
+    applyView(view);
+  }
+
   function openMenu(): void {
     const m = match;
     if (!m) return;
@@ -985,6 +1039,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
         };
         item('How to play', showHowTo);
         for (const extra of game.menu?.(m) ?? []) item(extra.label, extra.run);
+        if (local && isLocal(m) && m.status === 'active' && local.canUndo(m.matchUuid)) item('Take back your last move', undo);
         if (m.status === 'lobby' && m.joinCode) item('Share invite', share);
         if (m.status === 'lobby' && !isChallenge(m)) item(m.matchmaking ? 'Stop looking' : 'Leave table', resign, true);
         if (m.status === 'active' && !isOut(m)) item('Resign', resign, true);
@@ -1011,6 +1066,10 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
   });
   on('[data-back="list"], .finding-back, .lobby-back, .game-over-back, .busy-button', backToList);
   on('[data-back="choose"]', () => showScreen('choose'));
+  on('.computer-button', () => showScreen('computer'));
+  document.querySelectorAll<HTMLElement>('.level-card').forEach((card) => card.addEventListener('click', () => {
+    if (local) void begin(async () => local.create(card.dataset.level!), 'Couldn’t start that game.');
+  }));
   on('.create-button', create);
   on('.finding-stop, .lobby-close', resign);
   on('.accept-button', () => { if (match) accept(match); });
@@ -1045,7 +1104,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
   infoButton.hidden = !has('actions.showGameInfo');
   on('.info-button', () => void OR.actions.showGameInfo().catch(() => { infoButton.hidden = !has('actions.showGameInfo'); }));
 
-  const draw = (node: HTMLElement, where: 'hero' | 'quick' | 'friends'): void => {
+  const draw = (node: HTMLElement, where: 'hero' | 'quick' | 'friends' | 'computer'): void => {
     const art = game.art?.(where);
     if (art) node.appendChild(art);
     else node.hidden = true;
@@ -1053,13 +1112,23 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
   draw(find('.hero-art'), 'hero');
   draw(find('[data-art="quick"]'), 'quick');
   draw(find('[data-art="friends"]'), 'friends');
-  find('.quick-button').hidden = !has('matches.quick') || game.minSeats > 2;
+  draw(find('[data-art="computer"]'), 'computer');
+  const band = game.art?.('band');
+  if (band) find('.list-band').appendChild(band);
+  find('.quick-button').hidden = !online || !has('matches.quick') || game.minSeats > 2;
+  find('.choose-friends').hidden = !online;
+  document.querySelectorAll<HTMLElement>('.computer-button').forEach((b) => { b.hidden = !local; });
+  if (!online) document.querySelectorAll<HTMLElement>('.join-open-button').forEach((b) => { b.hidden = true; });
+  const canSignIn = !OR.user && has('matches.get') && has('actions.requestSignIn');
+  document.querySelectorAll<HTMLElement>('.sign-in').forEach((b) => { b.hidden = !canSignIn; });
 
   showScreen('list');
   setListMode('none');
   const link = OR.initialState ?? {};
   if (!has('matches.get')) {
     find('.unsupported').hidden = false;
+    find('.hero-new').hidden = true;
+    if (local) await loadList();
     OR.ready();
     return;
   }
@@ -1074,10 +1143,13 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
     const code = stashedJoin(false);
     setListMode('landing');
     find('.hero-new').hidden = true;
-    find('.hero-join').hidden = true;
-    find('.sign-in').hidden = !has('actions.requestSignIn');
-    find('.sign-in-note').hidden = !code;
-    if (code) find('.sign-in-note').textContent = `You’ve been invited to a table (code ${code}). Sign in to take your seat.`;
+    // On the first screen, and above the list when they have games against the computer.
+    find('.hero .sign-in-note').hidden = !code;
+    find('.sign-in-card').hidden = !code;
+    if (code) document.querySelectorAll('.sign-in-note').forEach((p) => {
+      p.textContent = `You’ve been invited to a table (code ${code}). Sign in to take your seat.`;
+    });
+    if (local) await loadList();
     OR.ready();
     return;
   }

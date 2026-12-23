@@ -3,7 +3,7 @@
 //
 //   npm run match:demo      then open http://localhost:8790/
 //
-// host.ts lists the URL options.
+// dev-host.ts lists the URL options.
 
 import * as esbuild from 'esbuild';
 import { copyFile, mkdir } from 'node:fs/promises';

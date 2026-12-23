@@ -26,7 +26,8 @@ export function frameHtml(game: MatchGame): string {
     <p class="sign-in-note muted" hidden></p>
     <div class="hero-actions">
       <button type="button" class="hero-new new-game-button primary">Start a game</button>
-      <button type="button" class="sign-in primary" hidden>Sign in to play</button>
+      <button type="button" class="sign-in primary" hidden>Sign in to play friends</button>
+      <button type="button" class="hero-computer computer-button" hidden>Play the computer</button>
       <button type="button" class="hero-join join-open-button">I have a join code</button>
     </div>
   </div>
@@ -34,6 +35,10 @@ export function frameHtml(game: MatchGame): string {
   <div class="list-band" aria-hidden="true" hidden></div>
   <div class="list-sheet" hidden>
     <div class="sheet-head"><h2 class="sheet-title">${game.name}</h2><span class="record" hidden></span></div>
+    <div class="sign-in-card" hidden>
+      <p class="sign-in-note"></p>
+      <button type="button" class="sign-in primary" hidden>Sign in</button>
+    </div>
     <div class="match-list"></div>
     <div class="action-bar">
       <button type="button" class="new-game-button primary">New game</button>
@@ -58,7 +63,13 @@ export function frameHtml(game: MatchGame): string {
       <span class="choose-text"><strong>${friends}</strong><span>${game.maxSeats > 2 ? `Challenge up to ${game.maxSeats - 1} people` : 'Challenge someone'}, or send a link to anyone.</span></span>
       <span class="choose-go" aria-hidden="true">›</span>
     </button>
+    <button type="button" class="choose-card computer-button" hidden>
+      <span class="choose-art" data-art="computer" aria-hidden="true"></span>
+      <span class="choose-text"><strong>Play the computer</strong><span>Pick a level and play any time. These games stay on this device and don’t count toward your record.</span></span>
+      <span class="choose-go" aria-hidden="true">›</span>
+    </button>
     <button type="button" class="help-link join-open-button">Have a join code?</button>
+    <button type="button" class="help-link sign-in" hidden>Sign in to play friends</button>
   </div>
 </section>
 
@@ -84,6 +95,20 @@ export function frameHtml(game: MatchGame): string {
   </div>
   <p class="create-status muted" role="status"></p>
   <button type="button" class="create-button primary">Start game</button>
+</section>
+
+<section class="screen screen-computer" hidden>
+  <header class="bar">
+    <h1 class="title">Play the computer</h1>
+    <button type="button" class="back-button" data-back="choose" aria-label="Back">✕</button>
+  </header>
+  <div class="screen-scroll choose-body">
+    <p class="muted computer-note">Pick a level. Who goes first is random, then you take turns starting.</p>
+    ${(game.computer?.levels ?? []).map((l) => `<button type="button" class="choose-card level-card" data-level="${l.id}">
+      <span class="choose-text"><strong>${l.name}</strong><span>${l.blurb}</span></span>
+      <span class="choose-go" aria-hidden="true">›</span>
+    </button>`).join('')}
+  </div>
 </section>
 
 <section class="screen screen-match" hidden>
