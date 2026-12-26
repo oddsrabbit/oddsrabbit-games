@@ -22,6 +22,7 @@ import {
   MatchViewSchema,
   MatchSummarySchema,
   MatchNudgeResultSchema,
+  MatchInviteResultSchema,
   MatchCheckResultSchema,
   MatchRematchResultSchema,
   MatchChatMessageSchema,
@@ -273,8 +274,23 @@ export interface NotificationSchedulePayload {
   body: string;
 }
 
+/**
+ * A turn in an `open` match (`MATCH_OPEN_GAME`), where the game keeps the
+ * rules. Rebuild the board by replaying `view.history`, and treat the other
+ * players' `data` as untrusted: check each move as you replay it.
+ */
+// A type, not an interface: only a type fits `MatchMovePayload.move`.
+export type OpenMove = {
+  /** The game's own, up to 1 KB. Text, so objects go through `JSON.stringify`. */
+  data?: string;
+  /** Keep the turn. */
+  next?: 'again';
+  /** Finish the match: the winning seat, or null for a draw. */
+  end?: { winner: number | null };
+};
+
 export interface MatchCreatePayload {
-  /** Rules-class id, e.g. `'connect4'`. Must be one the server knows for this app. */
+  /** `'open'`, or the id of a rules class the server has for this app. */
   game: string;
   /** 2..4. */
   maxPlayers: number;
@@ -923,6 +939,23 @@ export interface OddsRabbitGlobal {
      * returns no unseen uuids, never on a fixed count.
      */
     invitable(payload?: { limit?: number; offset?: number }): Promise<InvitablePlayer[]>;
+    /**
+     * Open the host's "Invite someone" window for a new match of `seats`
+     * players (default 2). The player chooses who and sends it; seats left over
+     * get a `joinCode`. Resolves the new match, or null if they closed the
+     * window. The game never sees who they looked at, and an invited player has
+     * no name until they accept.
+     *
+     * Gate it on `capabilities.has('matches.invite')`, and offer a join link
+     * (`create` with `open: true`) without it.
+     */
+    invite(payload?: { seats?: number; game?: string }): Promise<MatchView | null>;
+    /**
+     * Open the players' own chat over the game. Resolves when it closes. The
+     * game can't read or send messages. Gate it on
+     * `capabilities.has('matches.openChat')`.
+     */
+    openChat(payload: { matchUuid: string }): Promise<void>;
     /**
      * Anyone the viewer could challenge whose username starts with `query`:
      * connected people first, then everyone else (`relation: 'none'`). Never
@@ -1693,6 +1726,10 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
         if (!parsed.success) throw new Error('matches.chatSend: malformed message');
         return parsed.data;
       }),
+    invite: (payload: { seats?: number; game?: string } = {}): Promise<MatchView | null> =>
+      this.requestParsed('matches.invite', payload, MatchInviteResultSchema).then((r) => r.match),
+    openChat: (payload: { matchUuid: string }): Promise<void> =>
+      this.request<unknown>('matches.openChat', payload).then(() => undefined),
     invitable: (payload: { limit?: number; offset?: number } = {}): Promise<InvitablePlayer[]> => {
       if (!this.user) return Promise.resolve([]);
       return this.requestRows<InvitablePlayer>('matches.invitable', payload, InvitablePlayerSchema);

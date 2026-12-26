@@ -133,6 +133,8 @@ export const MATCH_ERROR_CODES = {
   chatRefused: 'match/chat-refused',
   /** This app isn't set up for multiplayer, or the `game` isn't one of its own. */
   notAllowed: 'match/not-allowed',
+  /** This player already has as many unfilled tables open in this game as they may. */
+  tooManyTables: 'match/too-many-tables',
   /** Signed out: every matches verb but `list` needs a signed-in player. */
   unauthorized: 'match/unauthorized',
 } as const;
@@ -166,6 +168,14 @@ export const MATCH_CHECK_WORD_PATTERN = /^[A-Za-z]{2,15}$/;
 export const MATCH_CHAT_MAX_CHARS = 500;
 /** Most messages one `matches.chat` page returns. */
 export const MATCH_CHAT_PAGE_MAX = 50;
+
+/**
+ * The match type for a game without a rules class on our server: the server
+ * keeps the turns and the moves, and the game keeps the rules.
+ */
+export const MATCH_OPEN_GAME = 'open';
+/** Longest `data` in one `open` move, in UTF-8 bytes. */
+export const MATCH_OPEN_DATA_MAX_BYTES = 1024;
 
 const MatchMove = z
   .record(z.unknown())
@@ -758,6 +768,25 @@ export const BridgeRequestSchema = z.discriminatedUnion('type', [
     type: z.literal('matches.rematch'),
     correlationId: CorrelationId,
     payload: z.object({ matchUuid: MatchUuid, want: z.boolean().optional() }),
+  }),
+  // The host's own "Invite someone" window. The player picks and taps Invite;
+  // the game learns only that a match exists, with the seat held. Answers
+  // `{ match }`, null when they closed the window.
+  z.object({
+    type: z.literal('matches.invite'),
+    correlationId: CorrelationId,
+    payload: z.object({
+      seats: z.number().int().min(MATCH_MIN_PLAYERS).max(MATCH_MAX_PLAYERS).optional(),
+      // Only for an app with more than `open` matches.
+      game: MatchGame.optional(),
+    }),
+  }),
+  // The players' own conversation, in a window the host draws over the game.
+  // Answers when it closes. The game never sees a message, or how many wait.
+  z.object({
+    type: z.literal('matches.openChat'),
+    correlationId: CorrelationId,
+    payload: z.object({ matchUuid: MatchUuid }),
   }),
   // People the viewer may invite: connected on the follow graph in either
   // direction. Scoped to matches rather than a general social read, so it
@@ -1621,6 +1650,12 @@ export const MatchRematchResultSchema = z.object({
 });
 
 export type MatchRematchResult = z.infer<typeof MatchRematchResultSchema>;
+
+// Result of `matches.invite`: the match it made, or null when the player closed
+// the window without inviting anyone.
+export const MatchInviteResultSchema = z.object({
+  match: MatchViewSchema.nullable(),
+});
 
 // Result of `matches.nudge`: when the reminder went out. The sender's next
 // nudge for this match is accepted a day after it.

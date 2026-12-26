@@ -13,6 +13,7 @@
       <div class="brand">
         <strong>Playground</strong>
         <span class="muted">OddsRabbit Games</span>
+        <span class="playing-as" id="playing-as" hidden></span>
       </div>
       <form class="load-form" id="load-form">
         <label class="field grow">
@@ -96,7 +97,7 @@
               <label><input type="radio" name="host" value="web" checked /> Web</label>
               <label><input type="radio" name="host" value="app" /> Mobile app</label>
             </div>
-            <p class="hint">Decides <code>OR.capabilities</code>. The app has no <code>actions.requestSignIn</code>. Multiplayer isn't simulated.</p>
+            <p class="hint">Decides <code>OR.capabilities</code>. The app has no <code>actions.requestSignIn</code>.</p>
           </fieldset>
 
           <fieldset>
@@ -105,7 +106,8 @@
             <label class="check"><input type="checkbox" name="scope" value="bridge:social" checked /> bridge:social</label>
             <label class="check"><input type="checkbox" name="scope" value="bridge:submit" checked /> bridge:submit</label>
             <label class="check"><input type="checkbox" name="scope" value="bridge:wallet" checked /> bridge:wallet</label>
-            <p class="hint">Untick one to see the <code>*/forbidden</code> error. The server doesn't check <code>bridge:storage</code> or <code>bridge:share</code>.</p>
+            <label class="check"><input type="checkbox" name="scope" value="bridge:matches" checked /> bridge:matches</label>
+            <p class="hint">Untick one to see the <code>*/forbidden</code> error (<code>match/not-allowed</code> for matches, which also leave <code>OR.capabilities</code> on the next load). The server doesn't check <code>bridge:storage</code> or <code>bridge:share</code>.</p>
           </fieldset>
 
           <fieldset>
@@ -207,6 +209,16 @@
               <span class="error-text" id="wallet-error"></span>
             </div>
             <ul class="rows" id="purchases"></ul>
+          </details>
+
+          <details open>
+            <summary>Matches <span class="muted" id="matches-count"></span></summary>
+            <p class="hint">Play every side yourself: open a second tab as someone else, and both tabs share the same match. Accept an invite, use a code, or have both look for an opponent.</p>
+            <div class="row">
+              <select id="match-as" aria-label="Player"></select>
+              <button class="btn small" type="button" id="match-open-as">Open a tab as them</button>
+            </div>
+            <ul class="rows" id="matches"></ul>
           </details>
 
           <details>

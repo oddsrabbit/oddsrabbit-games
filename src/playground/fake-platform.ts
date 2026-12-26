@@ -10,8 +10,8 @@
  *
  * Pure: no DOM, no storage, no clock except the injected `now`. The page owns
  * persistence and the verbs that need a person to answer (share sheets,
- * sign-in prompts); `handle` returns `null` for those and for every verb it
- * doesn't model (matches), and the page decides.
+ * sign-in prompts); `handle` returns `null` for those and for `matches.*`,
+ * which has several players and lives in FakeOpenMatches.
  *
  * The limits mirror the server's policy classes (AppNotificationPolicy,
  * AppGiftPolicy, AppVisitPolicy, AppSubmissionPolicy, AppStorageService, the
@@ -34,7 +34,7 @@ import {
   WALLET_KEY_PATTERN,
 } from '../schemas/messages';
 
-export const PLAYGROUND_SCOPES = ['bridge:notifications', 'bridge:social', 'bridge:submit', 'bridge:wallet'] as const;
+export const PLAYGROUND_SCOPES = ['bridge:notifications', 'bridge:social', 'bridge:submit', 'bridge:wallet', 'bridge:matches'] as const;
 
 const DAY_MS = 86_400_000;
 const NOTIFICATIONS_MAX_PENDING = 5;
@@ -323,8 +323,7 @@ export class FakePlatform {
 
   /**
    * Answer one bridge request, or `null` when the page should: the verbs that
-   * need a person (share sheets, sign-in) and the ones the playground can't
-   * model (matches need rules on our server).
+   * need a person (share sheets, sign-in) and `matches.*` (FakeOpenMatches).
    */
   handle(type: string, payload: unknown): Outcome | null {
     const p = (payload && typeof payload === 'object' ? payload : {}) as Payload;
@@ -475,7 +474,8 @@ export class FakePlatform {
         username,
         avatar: null,
       })),
-    ];
+      // The player can be one of the friends (`?as=mika`).
+    ].filter((p) => p.uuid !== this.user?.uuid);
     for (const person of people) {
       const r = unit(`${roundKey}:${person.uuid}`);
       const score = Math.round(Math.sign(around || 1) * base * (0.3 + r * 1.2));
@@ -779,7 +779,7 @@ export class FakePlatform {
     }
     if (type === 'showcase.friends') {
       const limit = Math.min(Math.max(Number((p as { limit?: number }).limit ?? 50), 1), 100);
-      return ok(FRIENDS.map((f, i) => this.friendShowcase(f, i)).filter(Boolean).slice(0, limit));
+      return ok(FRIENDS.map((f, i) => (f.uuid === user.uuid ? null : this.friendShowcase(f, i))).filter(Boolean).slice(0, limit));
     }
     const uuid = String(p.userUuid);
     if (uuid === user.uuid) {

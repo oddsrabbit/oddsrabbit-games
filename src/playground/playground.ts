@@ -33,6 +33,7 @@ import {
   DEFAULT_PLAYER,
   FRIENDS,
   FakePlatform,
+  PLAYGROUND_SCOPES,
   emptyState,
   visitLine,
   type DailyRound,
@@ -40,9 +41,11 @@ import {
   type PlaygroundSettings,
   type PlaygroundState,
   type WalletCatalogItem,
+  type Person,
   type PlaygroundUser,
   type Reminder,
 } from './fake-platform';
+import { FakeOpenMatches, OPEN_MATCH_VERBS, type MatchesState, type OpenMatch } from './fake-matches';
 import {
   DEV_STORAGE_REPORT,
   isDevStorageReport,
@@ -64,6 +67,8 @@ interface Config {
   supporter: boolean;
   host: HostKind;
   scopes: string[];
+  /** The scopes there were when this was saved. */
+  knownScopes: readonly string[];
   fillBoards: boolean;
   pushReachable: boolean;
   delay: number;
@@ -102,7 +107,9 @@ const CHROME_ROW_HEIGHT = 56;
 const CHROME_ROW_START = 56;
 
 const CONFIG_KEY = 'oddsrabbit:playground:v1';
-const STATE_KEY = (slug: string) => `oddsrabbit:playground:v1:state:${slug}`;
+const STATE_KEY = (slug: string) => `oddsrabbit:playground:v1:state:${slug}${asFriend ? `:${asFriend.username}` : ''}`;
+/** Shared by every tab, whoever it plays as. */
+const MATCHES_KEY = (slug: string) => `oddsrabbit:playground:v1:matches:${slug}`;
 const ERRORS_KEY = 'oddsrabbit:playground:v1:errors';
 /** Must match DEV_GUEST_STORAGE_PREFIX in src/host/host.ts. */
 const GUEST_PREFIX = (slug: string) => `oddsrabbit:apps-dev:${slug}:`;
@@ -129,8 +136,10 @@ const WALLET_EXAMPLE = JSON.stringify(
 /** What the Earn button pays, about one Daily Quest. */
 const CLOVER_PER_QUEST = 50;
 
-/** Multiplayer needs rules on our server, so neither preset offers it. */
-const SIMULATED = BRIDGE_REQUEST_TYPES.filter((v) => !v.startsWith('matches.') && v !== 'ready');
+/** Of the match verbs, the ones a game with `bridge:matches` has. */
+const SIMULATED = BRIDGE_REQUEST_TYPES.filter(
+  (v) => v !== 'ready' && (!v.startsWith('matches.') || OPEN_MATCH_VERBS.includes(v))
+);
 /**
  * The game info sheet is the app's: the games page has no such sheet, so the
  * web preset leaves it out, the same as the real web host.
@@ -234,6 +243,12 @@ function isPicture(url: unknown): url is string {
 // ---- state ------------------------------------------------------------------
 
 const params = new URLSearchParams(location.search);
+/**
+ * `?as=mika`: this tab plays one of the player's friends, so a match can be
+ * played from both sides. Saves and the rest are that friend's own; matches are
+ * shared with the other tabs.
+ */
+const asFriend = FRIENDS.find((f) => f.username === params.get('as')) ?? null;
 const saved = readStore<Partial<Config>>(CONFIG_KEY) ?? {};
 const config: Config = {
   gameUrl: '',
@@ -244,7 +259,8 @@ const config: Config = {
   username: DEFAULT_PLAYER.username,
   supporter: false,
   host: 'web',
-  scopes: ['bridge:notifications', 'bridge:social', 'bridge:submit', 'bridge:wallet'],
+  scopes: [...PLAYGROUND_SCOPES],
+  knownScopes: PLAYGROUND_SCOPES,
   fillBoards: true,
   pushReachable: true,
   delay: 0,
@@ -254,6 +270,11 @@ const config: Config = {
   walletItems: WALLET_EXAMPLE,
   ...saved,
 };
+// A scope added since this was saved starts ticked, as it does for someone new.
+// One unticked by hand stays unticked.
+const knownScopes = saved.knownScopes ?? ['bridge:notifications', 'bridge:social', 'bridge:submit', 'bridge:wallet'];
+if (saved.scopes) config.scopes = [...saved.scopes, ...PLAYGROUND_SCOPES.filter((s) => !knownScopes.includes(s) && !saved.scopes!.includes(s))];
+config.knownScopes = PLAYGROUND_SCOPES;
 if (params.get('gameUrl')) config.gameUrl = params.get('gameUrl')!;
 if (params.get('app')) config.slug = params.get('app')!;
 
@@ -265,8 +286,10 @@ let lastGoodDaily: Record<string, DailyRound> = {};
 let lastGoodWallet: WalletCatalogItem[] = [];
 let platform = makePlatform();
 let initialStateForNextLoad: Record<string, unknown> | null = null;
+if (params.get('match')) initialStateForNextLoad = { target: 'match', matchUuid: params.get('match') };
 
 function player(): PlaygroundUser | null {
+  if (asFriend) return { ...DEFAULT_PLAYER, ...asFriend };
   if (!config.signedIn) return null;
   return { ...DEFAULT_PLAYER, username: config.username.trim() || DEFAULT_PLAYER.username, supporter: config.supporter };
 }
@@ -393,7 +416,7 @@ function sendInit(): void {
     sessionToken: user ? sessionToken(user) : null,
     expiresAt: user ? new Date(Date.now() + 3600_000).toISOString() : null,
     colorScheme: config.scheme,
-    capabilities: CAPABILITIES[config.host],
+    capabilities: CAPABILITIES[config.host].filter((v) => !v.startsWith('matches.') || config.scopes.includes('bridge:matches')),
   };
   if (initialStateForNextLoad) message.initialState = initialStateForNextLoad;
   initialStateForNextLoad = null;
@@ -616,6 +639,7 @@ function forced(verb: string): Outcome | null {
 /** The verbs that need a person, and the ones the playground doesn't model. */
 async function pageOutcome(verb: string, payload: unknown): Promise<Outcome> {
   const p = (payload ?? {}) as Record<string, unknown>;
+  if (verb.startsWith('matches.')) return matchOutcome(verb, p);
   switch (verb) {
     case 'actions.share': {
       const parts = [p.title, p.text].filter((s): s is string => typeof s === 'string' && s !== '');
@@ -647,6 +671,184 @@ async function pageOutcome(verb: string, payload: unknown): Promise<Outcome> {
       return { ok: false, error: { code: 'bridge/unknown-type', message: `The playground doesn't simulate ${verb}.` } };
   }
 }
+
+// ---- matches ------------------------------------------------------------------
+//
+// Every tab reads and writes one shared state, so two tabs playing as different
+// people are in the same match. Read fresh for each call: another tab may have
+// moved since.
+
+function loadMatches(): FakeOpenMatches {
+  return new FakeOpenMatches(readStore<MatchesState>(MATCHES_KEY(config.slug)) ?? { matches: [] });
+}
+
+function saveMatches(server: FakeOpenMatches): void {
+  writeStore(MATCHES_KEY(config.slug), server.state);
+  renderMatches();
+}
+
+async function matchOutcome(verb: string, p: Record<string, unknown>): Promise<Outcome> {
+  const refuse = (code: string, message: string): Outcome => ({ ok: false, error: { code, message } });
+  const me = player();
+  if (!me) return refuse(MATCH_ERROR_CODES.unauthorized, 'Not authenticated.');
+  if (!config.scopes.includes('bridge:matches') || !OPEN_MATCH_VERBS.includes(verb)) {
+    return refuse(MATCH_ERROR_CODES.notAllowed, 'This game can’t use that multiplayer feature.');
+  }
+  try {
+    if (verb === 'matches.invite') {
+      const seats = Number(p.seats ?? 2);
+      const picked = await pickOpponents(me, seats);
+      if (!picked.length) return { ok: true, result: { match: null } };
+      const server = loadMatches();
+      let m: OpenMatch;
+      try {
+        m = server.invite(me, picked, seats);
+      } catch (error) {
+        // The window tells the player. The game only learns that it closed.
+        toast(`The invite window says: ${(error as { message?: string }).message ?? 'Something went wrong.'}`);
+        return { ok: true, result: { match: null } };
+      }
+      saveMatches(server);
+      toast(`${picked.map((p) => p.username).join(', ')} ${picked.length > 1 ? 'each get' : 'gets'} a push: ${me.username} challenged you.`);
+      return { ok: true, result: { match: server.view(m, me) } };
+    }
+    const server = loadMatches();
+    if (verb === 'matches.openChat') {
+      const m = server.find(String(p.matchUuid));
+      if (!m || !server.seatOf(m, me)) return refuse(MATCH_ERROR_CODES.notFound, 'No such match.');
+      await showChatWindow(m, me);
+      return { ok: true };
+    }
+    const result = server.handle(me, verb, p);
+    if (verb !== 'matches.get' && verb !== 'matches.list') {
+      saveMatches(server);
+      announceMatch(server, verb, String((result as { matchUuid?: unknown })?.matchUuid ?? p.matchUuid), me);
+    }
+    return { ok: true, result };
+  } catch (error) {
+    const { code, message } = error as { code?: string; message?: string };
+    if (!code) throw error;
+    return refuse(code, message ?? '');
+  }
+}
+
+/** The pushes OddsRabbit sends the other players. Ours, never the game's words. */
+function announceMatch(server: FakeOpenMatches, verb: string, uuid: string, me: Person): void {
+  const m = server.find(uuid);
+  if (!m) return;
+  const onTurn = m.seats.find((s) => s.seat === m.turn);
+  if (verb === 'matches.nudge' && onTurn) toast(`${onTurn.person.username} gets a push: ${me.username} nudged you.`);
+  else if (m.status === 'active' && onTurn && onTurn.person.uuid !== me.uuid) {
+    toast(`${onTurn.person.username} gets a push: it’s your turn.`);
+  } else if (m.status === 'finished' && verb !== 'matches.rematch') toast('The others get a push: the game is over.');
+}
+
+/** Up to `seats - 1` people, or none when the player closed the window. */
+function pickOpponents(me: Person, seats: number): Promise<Person[]> {
+  const max = seats - 1;
+  return new Promise((resolve) => {
+    let picked: Person[] = [];
+    const rows = everyone().filter((p) => p.uuid !== me.uuid).map((person) => {
+      const box = el('input');
+      box.type = max === 1 ? 'radio' : 'checkbox';
+      box.name = 'invitee';
+      box.addEventListener('change', sync);
+      return { person, box };
+    });
+    const chosen = (): Person[] => rows.filter((r) => r.box.checked).map((r) => r.person);
+    dialog.addEventListener('close', () => setTimeout(() => resolve(picked), 0), { once: true });
+    openDialog(max > 1 ? 'Invite people to play' : 'Invite someone to play', [
+      ...rows.map((r) => el('label', { className: 'check' }, [r.box, document.createTextNode(` ${r.person.username}`)])),
+      el('p', { className: 'hint', text: `OddsRabbit’s own window, for a game of ${seats}. Seats left over get a join code. The game never sees this list, and an invited player has no name until they accept.` }),
+    ], [
+      { label: 'Cancel', onClick: () => undefined },
+      { label: 'Invite', primary: true, onClick: () => { picked = chosen(); } },
+    ]);
+    const invite = $('dialog-actions').querySelector<HTMLButtonElement>('.primary')!;
+    function sync(): void {
+      const count = chosen().length;
+      invite.disabled = count === 0;
+      if (max > 1) for (const { box } of rows) box.disabled = !box.checked && count >= max;
+    }
+    sync();
+  });
+}
+
+function showChatWindow(m: OpenMatch, me: Person): Promise<void> {
+  const others = m.seats.filter((s) => s.person.uuid !== me.uuid && s.status !== 'invited').map((s) => s.person.username);
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(), { once: true });
+    openDialog(others.length ? `Chat with ${others.join(', ')}` : 'Chat', [
+      el('p', { text: others.length ? 'The players’ own OddsRabbit chat opens here, over the game.' : 'Nobody else is at the table yet.' }),
+      el('p', { className: 'hint', text: 'The game is told when it closes. It never sees a message, or how many are unread.' }),
+    ], [{ label: 'Close', primary: true, onClick: () => undefined }]);
+  });
+}
+
+/** The player and their friends: everyone a tab can play as. */
+function everyone(): Person[] {
+  const { uuid, avatar } = DEFAULT_PLAYER;
+  return [{ uuid, username: config.username.trim() || DEFAULT_PLAYER.username, avatar }, ...FRIENDS];
+}
+
+function openTabAs(person: Person, match?: string): void {
+  const url = new URL(location.href);
+  url.search = '';
+  url.searchParams.set('gameUrl', config.gameUrl);
+  url.searchParams.set('app', config.slug);
+  if (person.uuid !== DEFAULT_PLAYER.uuid) url.searchParams.set('as', person.username);
+  if (match) url.searchParams.set('match', match);
+  window.open(url.toString(), '_blank');
+}
+
+function renderMatches(): void {
+  const me = player();
+  const { matches } = loadMatches().state;
+  $('matches-count').textContent = matches.length ? String(matches.length) : '';
+  $('matches').replaceChildren(
+    ...(matches.length
+      ? [...matches].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10).map((m) => {
+          const names = m.seats.map((s) => s.person.username + (s.status === 'joined' ? '' : ` (${s.status})`)).join(', ');
+          const onTurn = m.seats.find((s) => s.seat === m.turn);
+          const state =
+            m.status === 'active' ? `${onTurn?.person.username}’s turn, ${m.history.length} moves`
+            : m.status === 'lobby' ? (m.joinCode ? `waiting, code ${m.joinCode}` : 'waiting')
+            : m.status;
+          const row = [el('span', { className: 'grow', text: `${names} · ${state}` })];
+          const others = m.seats.filter((s) => s.person.uuid !== me?.uuid).map((s) => s.person);
+          const extra = m.status === 'lobby' && !others.length ? FRIENDS.filter((f) => f.uuid !== me?.uuid).slice(0, 1) : [];
+          for (const person of [...others, ...extra]) {
+            row.push(button(`Open as ${person.username}`, () => openTabAs(person, m.seats.some((s) => s.person.uuid === person.uuid) ? m.uuid : undefined)));
+          }
+          if (m.status === 'active') {
+            row.push(button('15 days later', () => {
+              const server = loadMatches();
+              server.age(server.find(m.uuid)!, 15 * 24 * 3600 * 1000);
+              saveMatches(server);
+              sendLifecycle('match-changed');
+            }));
+          }
+          return el('li', {}, row);
+        })
+      : [el('li', { className: 'muted', text: 'No matches yet.' })])
+  );
+}
+
+// Another tab changed the matches. The host tells a game when a turn comes to
+// its player or their game ends; anything else waits for the game's next look.
+window.addEventListener('storage', (event) => {
+  if (event.key !== MATCHES_KEY(config.slug)) return;
+  renderMatches();
+  const me = player();
+  if (!me || !hostReady) return;
+  const before = new Map(((JSON.parse(event.oldValue ?? 'null') as MatchesState | null)?.matches ?? []).map((m) => [m.uuid, m.version]));
+  const server = loadMatches();
+  const news = server.state.matches.some((m) => {
+    const seat = server.seatOf(m, me);
+    return seat && before.get(m.uuid) !== m.version && (m.status === 'finished' || m.turn === seat.seat);
+  });
+  if (news) sendLifecycle('match-changed');
+});
 
 /** What the player (or a friend) would see happen as a result of a call. */
 function afterOutcome(verb: string, payload: unknown, outcome: Outcome): void {
@@ -809,7 +1011,8 @@ function guestSaves(): Array<[string, string]> {
 }
 
 function renderData(): void {
-  const signedIn = config.signedIn;
+  renderMatches();
+  const signedIn = player() !== null;
   const saves: Array<[string, string]> = signedIn ? Object.entries(platform.state.storage) : guestSaves();
   const bytes = saves.reduce((sum, [, v]) => sum + new TextEncoder().encode(v).length, 0);
   const used = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
@@ -1166,7 +1369,7 @@ function bind(): void {
         ? 'This page is inside another page, so anything the game saved in the browser itself is kept. Open the playground in its own tab to clear that too.'
         : "A game served from your own machine keeps what it saves in the browser itself: clear that in your browser's developer tools.";
     openDialog('Reset all test data?', [
-      el('p', { text: `Saves, scores, reminders, gifts, visits, submissions, clover and purchases for "${config.slug}" are removed.` }),
+      el('p', { text: `Saves, scores, matches, reminders, gifts, visits, submissions, clover and purchases for "${config.slug}" are removed.` }),
       el('p', { text: ownStorage }),
     ], [
       { label: 'Cancel', onClick: () => undefined },
@@ -1175,6 +1378,7 @@ function bind(): void {
         primary: true,
         onClick: () => {
           platform.state = emptyState();
+          writeStore(MATCHES_KEY(config.slug), { matches: [] });
           for (const [key] of guestSaves()) localStorage.removeItem(GUEST_PREFIX(config.slug) + key);
           saveState();
           if (clearUrl) void clearGameStorage(clearUrl).then(loadGame);
@@ -1222,11 +1426,33 @@ function bind(): void {
     renderLog();
   });
 
+  const as = $('match-as') as HTMLSelectElement;
+  as.replaceChildren(...everyone().filter((p) => p.uuid !== player()?.uuid).map((p) => {
+    const option = el('option', { text: p.username });
+    option.value = p.uuid;
+    return option;
+  }));
+  $('match-open-as').addEventListener('click', () => {
+    if (!config.gameUrl) {
+      toast('Load the game first.');
+      return;
+    }
+    const person = everyone().find((p) => p.uuid === as.value);
+    if (person) openTabAs(person);
+  });
+
   $('back-button').addEventListener('click', () => toast('The app would close the game here.'));
   window.addEventListener('resize', fitDevice);
 }
 
 syncControls();
+if (asFriend) {
+  document.title = `${asFriend.username} · ${document.title}`;
+  $('playing-as').textContent = `Playing as ${asFriend.username}`;
+  $('playing-as').hidden = false;
+  for (const id of ['username', 'supporter']) input(id).disabled = true;
+  for (const r of radios('signed-in')) r.disabled = true;
+}
 bind();
 renderErrorRules();
 renderData();

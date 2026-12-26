@@ -6,6 +6,7 @@ export type {
   ScoreLikePayload,
   ScoreLikeResult,
   MatchCreatePayload,
+  OpenMove,
   MatchJoinPayload,
   MatchListPayload,
   MatchMovePayload,

@@ -309,7 +309,15 @@ test('signed-in storage keeps the 64 KB total the server enforces', async () => 
   assert.equal(await sdk.storage.get('k4'), null);
 });
 
-test('matches are left to the page, which answers them as unsupported', async () => {
+test('a tab playing as a friend is on its board once, and not its own friend', async () => {
+  const { sdk } = setup({ user: { ...DEFAULT_PLAYER, ...MIKA } });
+  await sdk.scores.submit({ score: 10, roundKey: 'r1' });
+  const board = await sdk.scores.friends({ roundKey: 'r1' });
+  assert.equal(board.filter((row) => row.uuid === MIKA.uuid).length, 1);
+  assert.ok((await sdk.showcase.friends()).every((row) => row.uuid !== MIKA.uuid));
+});
+
+test('matches are left to the page, which has the players', async () => {
   const { platform } = setup();
   assert.equal(platform.handle('matches.get', { matchUuid: MIKA.uuid }), null);
   assert.equal(platform.handle('actions.share', {}), null);
