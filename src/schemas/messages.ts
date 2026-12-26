@@ -1052,6 +1052,12 @@ export const BridgeRequestSchema = z.discriminatedUnion('type', [
     type: z.literal('session.refresh'),
     correlationId: CorrelationId,
   }),
+  // The player has tapped or pressed enough to be playing (sdk/activity.ts).
+  // Sent by the SDK itself, at most once a day, for the daily quest.
+  z.object({
+    type: z.literal('play.active'),
+    correlationId: CorrelationId,
+  }),
   z.object({
     type: z.literal('ready'),
     correlationId: CorrelationId,

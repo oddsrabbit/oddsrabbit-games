@@ -634,6 +634,9 @@ async function pageOutcome(verb: string, payload: unknown): Promise<Outcome> {
     case 'actions.requestSignIn':
       if (!player()) promptSignIn(typeof p.reason === 'string' ? p.reason : 'Sign in to save your progress.');
       return { ok: true };
+    // Sent by the SDK itself (sdk/activity.ts); the real hosts count it for a quest.
+    case 'play.active':
+      return { ok: true };
     case 'session.refresh': {
       const user = player();
       if (!user) return { ok: false, error: { code: 'session/no-active', message: 'No active session to refresh.' } };

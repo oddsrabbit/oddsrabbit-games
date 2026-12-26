@@ -1,3 +1,4 @@
+import { watchActivity } from './activity';
 import {
   MATCH_ERROR_CODES,
   MATCH_SEARCH_MIN_CHARS,
@@ -1343,6 +1344,14 @@ class OddsRabbitSDK implements OddsRabbitGlobal {
         : null;
       this.resolveInit?.();
     });
+    // Only a host that lists the verb hears it, and only for a signed-in player.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      watchActivity(
+        window,
+        () => !!this.user && !!this.hostCapabilities?.has('play.active') && !this.unsupportedVerbs.has('play.active'),
+        () => this.request('play.active')
+      );
+    }
   }
 
   /**

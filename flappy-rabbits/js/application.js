@@ -195,6 +195,35 @@
     }
   }
 
+  // A run that scores counts for the daily "Play a game" quest even when it
+  // beats nothing, so the day's first one is sent too. keepBest means a lower
+  // score changes no board. A run of 0 isn't sent: it would put a 0 on the
+  // month's board for a player with no row yet.
+  var runSentDay = "";
+  function submitRun(score) {
+    var day = new Date().toISOString().slice(0, 10);
+    if (!ROUNDS || !canSubmitScores() || !(score > 0) || runSentDay === day) return;
+    runSentDay = day;
+    var period = ROUNDS.currentPeriod();
+    var roundKey = ROUNDS.monthRoundKey(period);
+    function failed(err) {
+      runSentDay = "";
+      warnSubmitFailed(roundKey, err);
+    }
+    try {
+      OR.scores
+        .submit({
+          roundKey: roundKey,
+          score: score,
+          keepBest: true,
+          metadata: { period: period }
+        })
+        .catch(failed);
+    } catch (err) {
+      failed(err);
+    }
+  }
+
   function showFatalError(message) {
     if (document.querySelector(".bootstrap-error")) return;
     var banner = document.createElement("div");
@@ -478,6 +507,7 @@
             // trigger to go out.
             storage.recordMonthScore(info.score);
             submitBests();
+            submitRun(info.score);
           },
         },
       });
