@@ -28,7 +28,7 @@ export interface Building {
 // pays back in about four months: 6 patches, 3 hives, 2 logs. A save with
 // more from before keeps them.
 export const BUILDINGS: Record<BuildingId, Building> = {
-  patch: { name: 'Clover patch', price: 84, perHour: 0.25, growth: 1.52, max: 6 },
+  patch: { name: 'Carrot patch', price: 84, perHour: 0.25, growth: 1.52, max: 6 },
   hive: { name: 'Beehive', price: 720, perHour: 1, growth: 1.93, max: 3, requires: { building: 'patch', count: 3 } },
   log: { name: 'Mushroom log', price: 2880, perHour: 2, growth: 1.99, max: 2, requires: { building: 'hive', count: 3 } },
 };

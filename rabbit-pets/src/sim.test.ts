@@ -291,9 +291,20 @@ test('the paid foods need their cost', () => {
   s.needs.hunger = 20;
   const berry = act(s, 'feed', NOON, UTC, { food: 'strawberry' });
   assert.ok(berry.ok && berry.state.clover === s.clover - 3 + 4, 'costs 3, care pays 4 back');
+  // a carrot comes out of the same stash as the money: 1 carrot a meal
+  assert.equal(FOODS.carrot.clover, 1);
+  const carrot = act(s, 'feed', NOON, UTC, { food: 'carrot' });
+  assert.ok(carrot.ok && carrot.state.clover === s.clover - 1 + 4, 'costs 1, care pays 4 back');
+  const plain = act(s, 'feed', NOON, UTC);
+  assert.ok(plain.ok && plain.state.clover === s.clover - 1 + 4, 'a carrot is what she gets by default');
   s.clover = 2;
   assert.deepEqual(act(s, 'feed', NOON, UTC, { food: 'strawberry' }), { ok: false, reason: 'broke' });
   assert.deepEqual(act(s, 'feed', NOON, UTC, { food: 'treat' }), { ok: false, reason: 'noTreats' });
+  // with nothing at all she can still be fed: greens are free
+  s.clover = 0;
+  assert.deepEqual(act(s, 'feed', NOON, UTC, { food: 'carrot' }), { ok: false, reason: 'broke' });
+  const greens = act(s, 'feed', NOON, UTC, { food: 'greens' });
+  assert.ok(greens.ok && greens.state.needs.hunger === 20 + FOODS.greens.hunger && greens.state.clover === 4, 'free, and care still pays');
 });
 
 test('reactions follow the odds: treats and berries delight her far more often', () => {

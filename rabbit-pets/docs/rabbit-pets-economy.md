@@ -1,14 +1,14 @@
-# Rabbit Pets: the clover economy
+# Rabbit Pets: the carrot economy
 
-Status: **built 2026‑09‑25**, not yet deployed. In the game: `earn()` and the clover rate, the new numbers, lump sums, the starter week, toy play in place of carrot catch, garden upgrades, the yard, the friend limits, the whole launch shop and long-term goals with their art (walls, floors and the moon window as surfaces), the shop's layout and pinned goal, and all six seasonal events with their free items and finds. Not built: the burrow expansion (its own proposal) and invites (need a referrals verb). Visits, `counts` and Supporter status need the platform side in apps-sdk, the app and the backend. Rebalances clover in
+Status: **built 2026‑09‑25**, not yet deployed. In the game: `earn()` and the carrot rate, the new numbers, lump sums, the starter week, toy play in place of carrot catch, garden upgrades, the yard, the friend limits, the whole launch shop and long-term goals with their art (walls, floors and the moon window as surfaces), the shop's layout and pinned goal, and all six seasonal events with their free items and finds. Not built: the burrow expansion (its own proposal) and invites (need a referrals verb). Visits, `counts` and Supporter status need the platform side in apps-sdk, the app and the backend. Rebalances carrots in
 `rabbit-pets/`, adds long-term goals, and removes carrot catch. It goes with
 [`rabbit-pets-visits.md`](./rabbit-pets-visits.md), whose visit rewards
 are set here.
 
-**Changed 2026‑10‑06: about twice the clover.** A review found the game too
+**Changed 2026‑10‑06: about twice the carrots.** A review found the game too
 slow after the starter week (a casual player waited 3–6 days for each new
-thing from month 2 on, and 593 days to own the shop). Every source of clover
-was doubled: starting clover 200, care 4, the daily gift 30 (+4 a streak
+thing from month 2 on, and 593 days to own the shop). Every source of carrots
+was doubled: starting carrots 200, care 4, the daily gift 30 (+4 a streak
 day, max 80), finds 4 and 30, wild visitors 4–20, friend visits 10 (+6 a
 welcome piece), a golden carrot gift 60 and every lump sum (Getting
 started, later goals, bond, streak and friend milestones). **The yard was
@@ -18,7 +18,7 @@ income. Sprouts
 went further: **their seeds are free** and they pay 10, +4 a soil level
 (they paid a net 4 every 4 hours, the weakest thing a tap could do).
 Foraging went up less, 4–8 to 6–12 an hour, since it was already the best
-clover per tap. **Prices didn't change.** The tables below are from before
+carrots per tap. **Prices didn't change.** The tables below are from before
 this change and are kept as the record of the reasoning; the numbers in
 `tuning.ts` and `dev/economy-model.py` are current. From the model, for a
 casual player with no friends: tier 2 done day 27 (was 46), the moon window
@@ -61,22 +61,22 @@ mid-priced things to buy there.
   every 4–5 days through month 3, with bond levels and finds in between.
 - **Carrot catch is removed.** The same mini-game three times a day gets
   repetitive fast. Play becomes **toy play**: tap a toy and she plays with
-  it. No score, no clover. Toys are things to buy.
-- **Income grows two ways.** **Active clover** (daily gift, care, finds,
-  friends) is boosted by a **clover rate** from four tracks with no final
-  level. **Flat clover** comes from the garden and **the yard**: buildings
-  you buy that produce clover every hour. It's never boosted, so the rate
+  it. No score, no carrots. Toys are things to buy.
+- **Income grows two ways.** **Active carrots** (daily gift, care, finds,
+  friends) are boosted by a **carrot rate** from four tracks with no final
+  level. **Flat carrots** come from the garden and **the yard**: buildings
+  you buy that produce carrots every hour. They're never boosted, so the rate
   never multiplies an ever-growing base. Decor stays purely cosmetic.
 - **The yard is about half of a year-one player's income.** The pet stays
   the reason to open the game; the yard is the reward for doing it.
-- **Friends help, without being decisive.** Clover comes from your first 5
+- **Friends help, without being decisive.** Carrots come from your first 5
   friend visits and gifts a day, in each direction. One friend makes a
   player 10–15% faster; five or more, about 1.5–1.8×. Only friends with a
-  verified email pay clover. Inviting someone new pays well.
+  verified email pay carrots. Inviting someone new pays well.
 - **Clover will be sold, through a future platform purchases system**
   that other developers' games will use too. That system is a separate,
   later proposal. §6 covers what Rabbit Pets sells and what it does now to
-  be ready. Supporters also get a clover bonus.
+  be ready. Supporters also get a bonus on carrots.
 
 The game isn't deployed yet, so no player has a balance to protect.
 Rebalancing now costs nothing.
@@ -103,14 +103,14 @@ Rebalancing now costs nothing.
 
 | Source | Rule (where) | Casual, a day | Engaged solo, a day |
 |---|---|---|---|
-| Starting clover | 60 (`CLOVER.start`) | once | once |
+| Starting carrots | 60 (`CLOVER.start`) | once | once |
 | Daily gift | 10 + (streak − 1), max 20 (`sim.ts`) | 10–20 | 20 |
 | Care | +1 per care action, 10 a day, shared with the bond cap (`careReward`) | ~4 | 10 |
 | Finds while away | +2 each, about 0.5 a day (`PEBBLE_CHANCE`) | ~1 | ~1 |
 | Carrot catch | caught ÷ 2, max 10 a play, 3 plays (`playReward`) | ~5 | 30 |
-| Clover sprouts | 2 seed → 6, 4h, 3 plots (`CROPS`) | ~12 | ~36 |
+| Clover sprouts (carrots now) | 2 seed → 6, 4h, 3 plots (`CROPS`) | ~12 | ~36 |
 | Sending a gift | +1, 10 a day (`SEND_REWARD_CLOVER`) | 0 | up to 10 |
-| Receiving a clover gift | +5 each, one per friend a day, no cap (`applyGift`) | – | – |
+| Receiving a carrot gift | +5 each, one per friend a day, no cap (`applyGift`) | – | – |
 | **Total** | | **~32–42** | **~97, plus gifts** |
 
 **Costs:**
@@ -126,7 +126,7 @@ Rebalancing now costs nothing.
 
 **The problem:** everything costs about 660. An engaged solo player owns
 all of it in about a week, and a casual one in about three. After that,
-clover has nothing to buy. Friends add almost nothing.
+carrots have nothing to buy. Friends add almost nothing.
 
 The fix is mostly at the other end: things worth saving for, at
 steady steps.
@@ -138,13 +138,13 @@ steady steps.
 
 | Source | Rule | Change from today |
 |---|---|---|
-| Starting clover | 100 | was 60 |
+| Starting carrots | 100 | was 60 |
 | Daily gift | 15, +2 a streak day, max 40 (from day 13) | was 10–20, to make up for carrot catch |
 | Care | +2 per care, 10 a day | was +1 |
 | Finds | common +2, rare +15 | rare was +2 |
 | Carrot catch | **removed**; Play becomes toy play (§2.3) | was up to 30 a day |
-| Clover sprouts | 2 seed → 6, 4h | unchanged, but you start with **one** plot and buy the others (§2.5) |
-| **Getting started** | a 5-step checklist, in order, each claimed, §2.1 | new: 610, and a free clover patch |
+| Carrots (then clover sprouts) | 2 seed → 6, 4h | unchanged, but you start with **one** plot and buy the others (§2.5) |
+| **Getting started** | a 5-step checklist, in order, each claimed, §2.1 | new: 610, and a free carrot patch |
 | **Gift streak milestones** | once each: 7 days +50, 30 days +200, 100 days +750, 365 days +2,500 | new |
 | **Bond level-ups** | once each: level 2 +50, 3 +75, 4 +100, 5 +150, 6 +200, 7 +300 | new |
 
@@ -159,7 +159,7 @@ longer wait for a new day visited. They go in order, and the next opens as
 soon as the last is claimed. When a step's goals are all done the chip turns
 green ("Claim +100") and the reward is paid only when the player taps Claim
 in the sheet, so each prize gets its moment. The sheet shows the open step as
-a card with its prize drawn (clover, and the patch for step 1), with the
+a card with its prize drawn (carrots, and the patch for step 1), with the
 steps already claimed and the ones still to come as single lines with their
 prize. Pacing now comes from the goals themselves: she isn't tired enough to
 nap for an hour or more (the sheet says "She isn't tired yet"), the gift
@@ -168,14 +168,14 @@ week. Goals done early still count when their step opens.
 (2026-09-25: the steps had been labelled Day 1–7 as a "starter week", which
 read as a schedule, and became steps.)
 
-| Step | Goals | Clover |
+| Step | Goals | Carrots |
 |---|---|---|
-| 1 | Feed her, get her a bed, play with her toy, hang the honey lantern | 100, plus **a free clover patch** |
-| 2 | Dress her, nap when she's tired, **brush her**, **grow clover sprouts and pick them** (4 hours; the card says when they're ready), bake a treat | 70 |
-| 3 · Where clover comes from | **Tap your clover to see the ways to earn**, collect the yard, build a second clover patch (about 128), send her out foraging | 120 |
+| 1 | Feed her, get her a bed, play with her toy, hang the honey lantern | 100, plus **a free carrot patch** |
+| 2 | Dress her, nap when she's tired, **brush her**, **grow carrots and pick them** (4 hours; the card says when they're ready), bake a treat | 70 |
+| 3 · Where carrots come from | **Tap your carrots to see the ways to earn**, collect the yard, build a second carrot patch (about 128), send her out foraging | 120 |
 | 4 · Make it hers | Visit a friend or share, a new toy (from 50), new wallpaper or floor (from 250), a find for her collection | 120 |
 | 5 · The big garden | Open the daily gift 3 times, open the meadow (300), **put out a meadow piece that helps the yard** (stones 400 or birdbath 500), **pick something to save up for** | 200 |
-| 6 · The yard grows | **A third clover patch** (about 195; opens the beehive and the shed), a garden upgrade (from 300), bond level 3 | 250 |
+| 6 · The yard grows | **A third carrot patch** (about 195; opens the beehive and the shed), a garden upgrade (from 300), bond level 3 | 250 |
 | | **Total** | **860 and a patch** |
 
 **Changed 2026-09-30,** after a review of the first days:
@@ -185,11 +185,11 @@ read as a schedule, and became steps.)
   for a player who'd done everything else. It moved to step 5, and bond
   level 3 to step 6, so steps 1–4 can all land in the first two days and
   only the last two are "come back all week".
-- **The checklist teaches where clover comes from.** "Harvest the garden"
-  was met by strawberries; it's now clover sprouts, the garden's clover
-  crop. Step 3 asks the player to tap the clover counter, which opens the
+- **The checklist teaches where carrots come from.** "Harvest the garden"
+  was met by strawberries; it's now carrots (clover sprouts until
+  2026-11), the garden's crop that pays the money. Step 3 asks the player to tap the carrot counter, which opens the
   Ways to earn sheet, and the Getting started sheet has a "Ways to earn
-  clover" button.
+  carrots" button.
 - **Brushing** is taught (step 2; she starts too clean to brush, so not
   step 1), and **pinning a Save up goal** (step 5).
 - **The meadow goal needs a piece that helps the yard.** Fence lights (looks
@@ -210,11 +210,11 @@ lump sum the player claims. Three are open so one that's stuck (a best
 friend needs friends) never blocks the rest. Each counts what she has, so
 doing one early counts once it opens. "Show me" goes where it's done.
 
-| Goal | Clover |
+| Goal | Carrots |
 |---|---|
 | First beehive | 100 |
 | Finish a collection set | 100 |
-| 5 clover patches | 100 |
+| 5 carrot patches | 100 |
 | The yard shed | 120 |
 | Richer soil level 2 | 150 |
 | A meadow piece that helps the beehives | 150 |
@@ -229,7 +229,7 @@ source. Updates can add more to the end of the list.
 
 When every step is done, the checklist goes away for good.
 
-**What week one looks like** (clover earned by the end of each day; worked out under the old one-step-a-day rule and the old seven steps. `dev/economy-model.py` now pays the six steps as they land, days 1, 2, 3 and 10, and prints the new table; this one hasn't been redone from it):
+**What week one looks like** (carrots earned by the end of each day; worked out under the old one-step-a-day rule and the old seven steps. `dev/economy-model.py` now pays the six steps as they land, days 1, 2, 3 and 10, and prints the new table; this one hasn't been redone from it):
 
 | Player | Day 1 | Day 2 | Day 3 | Day 4 | Day 5 | Day 6 | Day 7 |
 |---|---|---|---|---|---|---|---|
@@ -240,13 +240,13 @@ When every step is done, the checklist goes away for good.
 
 Tier 1 costs about 400 in all (25–60 an item), so a casual solo player
 can buy most of it on days 1–3. Then come the first toys and the cheaper
-tier 2 items, and by day 7 they're also buying clover patches. Bond
+tier 2 items, and by day 7 they're also buying carrot patches. Bond
 reaches level 2 on day 2–3 and level 3 by day 7, each with a lump sum.
 
 ### 2.2 Friends
 
-**Revised (September 2026).** Friend clover is now a flat number, never
-boosted by the clover rate, so what it says is what arrives, and it grows
+**Revised (September 2026).** Friend carrots are now a flat number, never
+boosted by the carrot rate, so what it says is what arrives, and it grows
 through something bought rather than through the rate. The aim: about 10%
 faster per active friend, so five make a player 1.4 to 1.6 times faster,
 and friends help without being the game.
@@ -256,10 +256,10 @@ and friends help without being the game.
 | Visiting, with care | +5, plus 3 per welcome piece you have |
 | Being visited | +5, plus 3 per welcome piece you have |
 | Receiving a golden carrot | +30 (it was grown, so it's the generous gift) |
-| Receiving a clover bundle | +5 (only from friends on older versions: bundles are no longer sent) |
+| Receiving a carrot bundle | +5 (only from friends on older versions: bundles are no longer sent) |
 | Sending a gift | nothing: gifts are the giving |
 | **Welcome pieces** | Five meadow pieces, bought in order: welcome mat 1,000, guest chairs 3,000, tea corner 6,000, lantern path 12,000, friendship tree 25,000. Each adds 3 to every visit, made or received, for whoever bought it. A visit tops out at 20. |
-| **How many pay** | Your **first 5 of each a day**: 5 visits you make, 5 visits you receive, 5 clover gifts you receive. More still happen (guests, care, berries, hugs and finds), just without clover. |
+| **How many pay** | Your **first 5 of each a day**: 5 visits you make, 5 visits you receive, 5 carrot gifts you receive. More still happen (guests, care, berries, hugs and finds), just without carrots. |
 
 In the model (`dev/economy-model.py`, with the front-loaded yard of §2.6), against playing alone:
 
@@ -277,27 +277,27 @@ where its numbers differ from the table above, the table is current.
 | Visiting, with care | +3 |
 | Sending a gift | +1 |
 | Being visited | +4 |
-| Receiving a clover gift | +10 |
-| **How many pay** | Your **first 5 of each a day**: 5 visits you make, 5 gifts you send, 5 visits you receive, 5 clover gifts you receive. More still happen (guests, care, berries and hugs), just without clover. |
+| Receiving a carrot gift | +10 |
+| **How many pay** | Your **first 5 of each a day**: 5 visits you make, 5 gifts you send, 5 visits you receive, 5 carrot gifts you receive. More still happen (guests, care, berries and hugs), just without carrots. |
 | **Friend milestones** | once each, for friends you've visited and who've visited you: 3 → +250, 5 → +500, 10 → +1,000, 20 → +2,000. **Built** (`FRIEND_MILESTONES`, paid by `settleLumps`, counted by `mutualFriends`). |
 | **Invites** | A new player who signs up through your share link: once their rabbit is 3 days old, you get **+500** and they get **+250**. Paid for up to 10 invites. |
 
 Most players will play alone or with 1–2 friends, so those are the design
 target (§2.7). Each friend is a clear boost without being decisive: one
 friend makes a player 10–15% faster. The limit of 5 a day means that
-beyond about 5 active friends, more friends add little clover: five make
+beyond about 5 active friends, more friends add few carrots: five make
 a casual player about 1.6× faster, and ten about 1.85×. For an engaged
 player it's about 1.5× and 1.65×. "Your five closest friends each day" is
 also easy to explain.
 
-**Which friends count.** Clover from a friend (visits, clover gifts,
+**Which friends count.** Carrots from a friend (visits, carrot gifts,
 milestones) only pays if their account has a **verified email**. Care,
-guests and berry and hug gifts from anyone still work; only the clover
+guests and berry and hug gifts from anyone still work; only the carrots
 waits. The server knows this, so each `visits.inbox` and `gifts.inbox` row
-carries `counts: boolean`, and the game pays clover only when it's true.
+carries `counts: boolean`, and the game pays carrots only when it's true.
 A verified email per spare account, and the limit of 5 a day, are enough
-while clover is free. If clover is sold, this rule is revisited then
-(§6.3).
+while carrots can't be bought. If that changes, this rule is revisited then
+(§6.4).
 
 **Invites** reuse the platform's existing referral (`?ref=` on sign-up in
 `AuthController`, which already only counts after the email is verified,
@@ -315,7 +315,7 @@ ball, bats at yarn, hops in and out of a box. No score, no timer, no
 limit on plays.
 
 - It raises joy, as Play does today, and counts toward the daily care cap
-  for bond and clover like any other care action.
+  for bond and carrots like any other care action.
 - She starts with a ball. The rest are shop items, each with its own
   animation: yarn ball 50, cardboard box 80, tunnel 150, rope swing 250.
   Bigger toys are among the long-term goals (§3.2).
@@ -327,15 +327,15 @@ Every track has levels with no end. Each level needs a bit more than the
 last, and each is fed by something with a daily limit, so levels come more
 and more slowly. Income keeps rising, gently.
 
-The percentage bonuses **add together** into one clover rate (for example
-"Clover rate +94%"), shown with a breakdown under her profile. The rate
-boosts **active clover** only: the daily gift, care, finds and friends. It
+The percentage bonuses **add together** into one carrot rate (for example
+"Carrot rate +94%"), shown with a breakdown under her profile. The rate
+boosts **active carrots** only: the daily gift, care, finds and friends. It
 doesn't boost garden harvests, the yard (§2.6) or one-off lump sums.
 
 | Track | Fed by (daily limit) | Level needs | Bonus |
 |---|---|---|---|
 | **Bond** | Care (10 bond a day) | Today's thresholds to level 7 (280). After that each level's gap grows by 20 (110, 130, 150…). | +10% a level to 7 (+60%), then **+2% a level with no end**. Every 5th level from 10 also gives a cosmetic: a title, a portrait frame. |
-| **Garden** | Harvests (crop timers) | Buying upgrades, including the repeatable soil (§2.5) | More clover per harvest. Flat, not boosted by the rate. |
+| **Garden** | Harvests (crop timers) | Buying upgrades, including the repeatable soil (§2.5) | More carrots per harvest. Flat, not boosted by the rate. |
 | **Collection** | Finds (about 0.5 a day) | Completing a set on the shelf: commons and rares, plus one set per seasonal event (§3.3) | **+5% a permanent set, +2% an event set.** Updates add permanent sets. |
 | **Friendships** | Visits and gifts with one friend | A friend becomes a **best friend** after about 2 weeks of visiting each other | **+3% for each best friend**, up to 5, matching the daily limit. |
 
@@ -351,30 +351,30 @@ year. An engaged one reaches 21 in a year.
 | Second garden plot | 300 | +1 plot |
 | Third garden plot | 600 | +1 plot |
 | Watering can | 1,000 | Crops grow 25% faster, once |
-| **Richer soil, repeatable** | 600, then ×1.8 each level (1,080, 1,944, 3,499…) | +2 clover per sprout harvest each level, no end |
+| **Richer soil, repeatable** | 600, then ×1.8 each level (1,080, 1,944, 3,499…) | +2 carrots per sprout harvest each level, no end |
 
 Soil is the idle-game sink: it can always be bought again, and each level
 costs 1.8× the last while paying the same +2. It pays back more and more
 slowly, which is what keeps it from running away. Harvests aren't boosted
-by the clover rate, so soil levels add, never multiply. By a year a casual
+by the carrot rate, so soil levels add, never multiply. By a year a casual
 player has about level 6, an engaged one about 7–8.
 
 The fourth and fifth plots are long-term goals (§3.2).
 
 Plots also grow strawberries and golden carrots, so an upgrade is never
-only about clover. No upgrade expires, runs out, or needs tending to keep
+only about carrots. No upgrade expires, runs out, or needs tending to keep
 working.
 
 ### 2.6 The yard
 
-A new Yard section next to the garden: buildings that produce clover every
+A new Yard section next to the garden: buildings that produce carrots every
 hour, day and night, whether or not you open the game.
 
 **Revised (September 2026): front-loaded.** The first of each kind now pays
 for itself fast, so building feels rewarding straight away, and each further
 one costs more, so the last few are long-term goals. A full set of each costs
 about what it did (10.5k, 20k, 88k). The shop shows each building's income
-("Makes 6 clover a day") but not its payback: a payback line climbed past
+("Makes 6 carrots a day") but not its payback: a payback line climbed past
 100 days for the last few, and told the most engaged players a building
 wasn't worth it. `payback()` stays, for tests and the model. In
 the model a casual player's first beehive comes on day 43 (was 101), and
@@ -383,7 +383,7 @@ the new sinks (rooms, showpieces, the raffle, the welcome line) take up.
 
 | Building | First one | Produces | Each extra costs | Payback, first to last | How many | Appears |
 |---|---|---|---|---|---|---|
-| Clover patch | 84 (the first is free, §2.1) | 0.25 an hour (6 a day) | ×1.52 | 14 to 606 days | up to 10 | day one |
+| Carrot patch | 84 (the first is free, §2.1) | 0.25 an hour (6 a day) | ×1.52 | 14 to 606 days | up to 10 | day one |
 | Beehive | 720 | 1 an hour (24 a day) | ×1.93 | 30 to 416 days | up to 5 | after the third patch |
 | Mushroom log | 2,880 | 2 an hour (48 a day) | ×1.99 | 60 to 941 days | up to 5 | after the fifth beehive |
 
@@ -391,17 +391,17 @@ the new sinks (rooms, showpieces, the raffle, the welcome line) take up.
 83 to 277 and 167 to 640 days.)
 | Yard shed | 1,000, then 3,000 | Storage holds 36 hours, then 48 | | once each | after the third patch |
 
-- **Collecting.** Clover piles up in the yard's storage. Opening the game
+- **Collecting.** Carrots pile up in the yard's storage. Opening the game
   shows "86 in the yard" on the burrow, and tapping it walks you to the
   yard. **Changed 2026-09-26:** it's collected only in the garden, from a
-  big "Collect +86" button floating over the yard; the clovers fly into the
-  clover counter, which counts up as they land. (Before, the burrow's chip
+  big "Collect +86" button floating over the yard; the carrots fly into the
+  carrot counter, which counts up as they land. (Before, the burrow's chip
   and the welcome-back summary collected it straight away.)
 - **Storage fills in 24 hours,** matching "one visit a day". The shed
   stretches it to 36 and 48 hours so a weekend away wastes nothing. It's
   never shorter than a day and never nags: no reminder is sent when it's
   full.
-- **Flat, on purpose.** Yard clover is not boosted by the clover rate.
+- **Flat, on purpose.** Yard carrots are not boosted by the carrot rate.
   Each extra building costs more but produces the same, so each one takes
   longer to pay back. The first bought patch pays for itself in about 6
   weeks, and the tenth in over a year. Growth from the yard stops when
@@ -411,7 +411,7 @@ the new sinks (rooms, showpieces, the raffle, the welcome line) take up.
   however often you play, which narrows the casual–engaged gap (§2.7).
 - **Holiday mode:** the yard keeps producing until storage is full, then
   stops. A two-week trip doesn't come home to a windfall.
-- **Supporters** get +25% on the yard too (§6.2).
+- **Supporters** get +25% on the yard too (§6.3).
 
 The yard is its own screen, not decor, so the burrow stays purely
 cosmetic. Friends could see your yard on a visit later; not at launch.
@@ -420,14 +420,14 @@ cosmetic. Friends could see your yard on a visit later; not at launch.
 
 Added 2026‑09‑25 with the garden ([`rabbit-pets-garden.md`](./rabbit-pets-garden.md)).
 The meadow is the garden's third area, behind a gate that opens for
-**300 clover**. Six of its outdoor pieces help one kind of yard building;
+**300 carrots**. Six of its outdoor pieces help one kind of yard building;
 two are just for looks. The burrow stays purely cosmetic: this is the only
 decor that pays.
 
 | Piece | Price | Helps | Each building of that kind makes |
 |---|---|---|---|
-| Stepping stones | 400 | Clover patches | +10% (+0.6 a day) |
-| Birdbath | 500 | Clover patches | +10% (+0.6 a day) |
+| Stepping stones | 400 | Carrot patches | +10% (+0.6 a day) |
+| Birdbath | 500 | Carrot patches | +10% (+0.6 a day) |
 | Sunflower patch | 1,200 | Beehives | +10% (+2.4 a day) |
 | Trellis arch | 1,500 | Beehives | +10% (+2.4 a day) |
 | Wheelbarrow | 4,000 | Mushroom logs | +10% (+4.8 a day) |
@@ -439,7 +439,7 @@ decor that pays.
   the meadow, and not while it's put away. Where it stands never matters,
   so the meadow is arranged for looks.
 - **A per-building amount, not a multiplier.** The rate still boosts only
-  active clover, and the Supporter bonus is still the only multiplier. A
+  active carrots, and the Supporter bonus is still the only multiplier. A
   piece's help grows as you build more of its kind: stepping stones add
   +0.6 a day with one patch and +6 with ten.
 - **Never a better deal than the first building of its kind.** With a full
@@ -452,7 +452,7 @@ decor that pays.
 - **With everything built and placed** the yard makes 20% more: 420 a day
   becomes 504.
 - **Seasonal outdoor pieces are only for looks.** Limited pieces that paid
-  would make missing an event cost clover.
+  would make missing an event cost carrots.
 
 What the model shows (`dev/economy-model.py`, which buys whatever's
 cheapest once it has 1.5× the price):
@@ -481,7 +481,7 @@ From a model of eight players, in `dev/economy-model.py`:
 **The design target is no friends or 1 friend.** 5 and 10 friends are the
 fast edge.
 
-Clover a day, split as active / garden / yard:
+Carrots a day, split as active / garden / yard:
 
 | Player | Day 7 | Day 30 | Day 90 | Day 180 | Day 365 | Earned in year one |
 |---|---|---|---|---|---|---|
@@ -494,7 +494,7 @@ Clover a day, split as active / garden / yard:
 | Engaged, 5 friends | 172 | 354 | 538 | 720 | 938 | ~254,000 |
 | Engaged, 10 friends | 198 | 388 | 575 | 808 | 982 | ~274,000 |
 
-- **Active clover barely grows after month 6** (under 15% to month 12).
+- **Active carrots barely grow after month 6** (under 15% to month 12).
   The boosted part can't run away.
 - **The yard carries later growth,** and it has a ceiling. Players fill it
   in year one, and then income levels off until an update adds a building.
@@ -504,17 +504,17 @@ Clover a day, split as active / garden / yard:
 - **The model spends everything on upgrades and buildings,** so it shows
   the fastest growth possible. Real players also buy decor, so their
   yards grow more slowly.
-- **Supporters** (§6.2) get +25% on every part. Because they reinvest it,
+- **Supporters** (§6.3) get +25% on every part. Because they reinvest it,
   by the end of year one they have earned about 30–40% more.
 
 ### 2.8 The model, September 2026
 
 After the review's changes (`dev/economy-model.py`; run it to reprint):
 
-- **New income:** wild visitors (about 1.3 a day, 3.9 clover each, boosted),
-  foraging (about 26 clover an 8-hour trip, boosted; casual players are
+- **New income:** wild visitors (about 1.3 a day, 3.9 carrots each, boosted),
+  foraging (about 26 carrots an 8-hour trip, boosted; casual players are
   modelled at three trips a week, engaged at one a day), and finds at their
-  real rate (about 2.3 clover a day, not 1.2). Friend clover is flat (§2.2)
+  real rate (about 2.3 carrots a day, not 1.2). Friend carrots are flat (§2.2)
   and the yard is front-loaded (§2.6).
 - **A year of it, solo:** a casual player earns about 148,821 and makes
   630 a day by day 365; an engaged one earns 229,196 and makes 860 a day.
@@ -527,10 +527,10 @@ After the review's changes (`dev/economy-model.py`; run it to reprint):
 - **When a player could own it all:** casual solo day 595, casual with five
   friends day 520, engaged solo day 454, engaged with five friends day 419.
   Most players won't want everything, so what they care about comes sooner.
-- **Updates:** a veteran can bank 800 to 1,000 clover a day once they own
+- **Updates:** a veteran can bank 800 to 1,000 carrots a day once they own
   everything. Each update should bring at least one long-term goal priced
   for them (20,000 to 50,000) as well as cheaper things, and a few goals
-  clover can't buy (§4), so a saved-up balance doesn't finish an update in
+  carrots can't buy (§4), so a saved-up balance doesn't finish an update in
   one visit.
 - **The launch ladder** (§3.1) comes a little sooner: tier 1 by day 3,
   through tier 2 by day 49, the fireplace by 57 and the moon window by 70
@@ -567,7 +567,7 @@ anyway. Showing everything is simpler, and every player sees the same shop.
 **Showing big prices without scaring new players.** The shop opens on
 what the player can afford now, cheapest first. Bigger items sit below
 under **Saving up**. A player can pin one as their goal, and it shows as a
-bar under the clover chip ("Fireplace: 640 of 2,000").
+bar under the carrot count ("Fireplace: 640 of 2,000").
 
 **How long until a player has earned enough for each part:**
 
@@ -668,21 +668,23 @@ Outfits sit on her head or neck, so Snow day's free item is earmuffs
   track at **+2%**, smaller than the permanent sets' +5%, so six a year
   can't run away. The model shows event sets add under 2% to year-one
   income. Missing pieces can be finished in the same event next year.
-- **Supporters** get one extra cosmetic per event (§6.2).
+- **Supporters** get one extra cosmetic per event (§6.3).
 - **The free item** needs the player to open the game at least once
   during the event, with no other condition. Winterfest's scarf already
   works this way (`gift` in `EVENTS`).
 
 **Recurring costs** stay as they are (strawberry 3, seeds 2 for sprouts
-and 8 for a golden carrot, baking free). Strawberry seeds are free and a
+and 8 for a golden carrot, baking free), plus **a carrot meal, 1 carrot**
+(since 2026-11: she eats from the same stash as the money; greens stay
+free, so she can always be fed; `FOODS.carrot`, shared-progression §5.1). Strawberry seeds are free and a
 harvest brings 3: paying for them made a berry plot worse than sprouts
 plus buying berries at the tray. With income this high they're flavour, not a sink, and
 that's fine: the ladder is the sink.
 
-## 4. Goals clover can't buy
+## 4. Goals carrots can't buy
 
-These are what make a friend group worth having beyond clover, and they
-stay meaningful even if clover is sold one day.
+These are what make a friend group worth having beyond carrots, and they
+stay meaningful whatever is sold one day (§6).
 
 | Item | Unlocked by |
 |---|---|
@@ -714,13 +716,13 @@ along you are ("7 of 10 friends visited"), so they read as goals.
   - `YARD`: the §2.6 buildings, their reveal rules, and the shed's storage
     hours.
 - **`sim.ts`:**
-  - One `earn(state, reason, amount)` that applies the clover rate (for
+  - One `earn(state, reason, amount)` that applies the carrot rate (for
     active reasons only) and the Supporter bonus, so no payout site gets
     either wrong. `reason` is one of a fixed list (`gift`, `care`, `find`,
     `harvest`, `visit`, `hosted`, `giftSent`, `giftClover`, `yard`,
     `milestone`, `starter`, `bond`, `invite`, `purchase`), and `PetState`
     keeps a running total per reason. That's what makes moving to a server
-    wallet later mechanical (§6.3).
+    wallet later mechanical (§6.4).
   - `rate(state)`: the four tracks, added up.
   - Pay out streak milestones, level-ups, starter week goals, friend
     milestones and invites once each (a `paid` set in `PetState`).
@@ -747,7 +749,7 @@ along you are ("7 of 10 friends visited"), so they read as goals.
   - Toys as their own kind, each with a play animation.
   - Wallpaper and floor as their own zones, not placed pieces.
   - Seasonal items at their new prices, and the free item per event.
-- **`social.ts`:** `applyGift` (clover gift +10) and `applyVisits` pay only
+- **`social.ts`:** `applyGift` (carrot gift +10) and `applyVisits` pay only
   rows with `counts: true`, and only up to 5 of each kind a day.
 - **`main.ts`:**
   - The starter week checklist.
@@ -756,14 +758,14 @@ along you are ("7 of 10 friends visited"), so they read as goals.
     with their condition, and a pinned goal with its bar.
   - An upgrades section in the shop, showing what each one changes.
   - The Yard screen, and the collect toast on open.
-  - The clover rate and its breakdown under her profile, with each track's
+  - The carrot rate and its breakdown under her profile, with each track's
     progress to its next level.
   - Locked goals with progress in the shop.
   - The sharer's referral link in the share text.
 - **Platform** (with the visits work):
   - `counts` on `visits.inbox` and `gifts.inbox` rows.
   - A small referrals verb for invites. It needs its own proposal.
-  - Supporter status on the signed-in user (§6.2).
+  - Supporter status on the signed-in user (§6.3).
 - **Art:**
   - Launch: 14 small tier 2 pieces, 4 toys with play animations, the
     animated fireplace, the moon window with its phases, the yard
@@ -781,38 +783,70 @@ along you are ("7 of 10 friends visited"), so they read as goals.
     days, whose figures must land within ±15% of the table. A later tweak
     then can't quietly break the pacing.
 
-## 6. Selling clover, and Supporters
+## 6. Clover, selling, and Supporters
 
-### 6.1 Selling, later
+### 6.1 Clover, the platform's currency, and the time warp
 
-Clover will be sold through a **platform purchases system** that
-other developers' games will use too: products per app, Stripe on web,
-in-app purchase on iOS and Android, a revenue share, and platform-wide
-rules. That is a separate proposal, not written yet. Rabbit Pets launches
-without selling and turns it on when the platform has it.
+Since 2026-11-23 the game's own currency is **carrots**, and **clover** is the
+platform's: one balance per player across every OddsRabbit game, made only by
+the server, from Daily and Weekly Quests (`docs/proposals/shared-progression.md`
+in the repo root). Clover flows into Rabbit Pets one way only. **Carrots never
+become clover**, so nothing in this save, and no cheat on it, reaches the
+platform.
 
-**What Rabbit Pets sells: things that grow with income, not fixed
-packs.** Income keeps rising, so a fixed pack of 500 is worth a day's play
-in week one and an hour by month six. Instead:
+What clover buys here:
 
-- **Time warps:** "8 hours of your yard, now", worked out from the yard's
-  hourly output. It's easy to explain, and it keeps its value at every
-  stage because the yard grows. A warp skips storage limits.
-- **Clover bundles sized the same way**, if a plain "buy clover" button is
-  wanted: the amount shown is what those hours of yard come to for this
-  player, with a floor so a new player's bundle isn't tiny.
-- **Cosmetics sold directly**, not through clover.
+- **The time warp** (`src/warp.ts`, item `warp-8h` in the server's catalog):
+  "8 hours of her income, now", in carrots. It grows with her, so it keeps
+  its value at every stage, which a fixed pack wouldn't: 500 carrots is two
+  to four days' play at the end of week one, and a day's or less by month six.
+  - **Her income** is a typical day at her level, worked out from the save:
+    her daily gift at her streak and a day of care up to the cap, both at her
+    carrot rate, one harvest of each garden bed, and a day of the yard. Finds,
+    wild visitors, foraging and friends are left out: they vary, and a warp
+    shouldn't pay for play. At least 50 carrots, so a new player's warp is
+    worth having (`WARP` in `tuning.ts`).
+  - **Placeholders on the server:** 40 clover, at most two a week.
+  - **In the model** (`dev/economy-model.py`, the time-warp table), two a
+    week add about 6% to a casual player's first month and 9% after, and
+    3–6% for an engaged player; the launch ladder's milestones come a day
+    or two sooner. One warp is 50 carrots in week one, about 100–140 a month
+    in and 175–190 by the end of the year.
+  - It's paid as the `warp` reason, flat: already worked out at her rate, so
+    the rate doesn't boost it again. Supporter's +25% applies, as it does to
+    the yard.
+  - **Paid once.** The game stores the purchase's key and carrots in her save
+    before the spend goes out (if that can't be saved, nothing is spent), and
+    pays when the server says the key was charged; a retry with the same key
+    comes back `replayed` and pays nothing more. A spend that never got an
+    answer is retried with its key the next time the game opens.
+- **The clover shelf** (later): outfits and decor only clover buys, a couple
+  a month, added to the server's catalog as their art lands.
+
+### 6.2 Selling, later
+
+Selling goes through a **platform purchases system** that other developers'
+games will use too: products per app, Stripe on web, in-app purchase on iOS
+and Android, a revenue share, and platform-wide rules. That is a separate
+proposal, not written yet.
+
+**What is sold is clover, and clover buys warps.** Carrots are never sold
+directly. That keeps one price list for the whole platform, and keeps a paid
+pack's value growing with the player through the warp rather than shrinking.
+
+- **Cosmetics** can be sold for clover on the shelf, never for carrots.
 - **No permanent boosters for money.** Supporter is the one paid bonus
-  (§6.2), so paying players aren't split into "who bought which booster".
+  (§6.3), so paying players aren't split into "who bought which booster".
 
-### 6.2 Supporters
+### 6.3 Supporters
 
 Supporter is the platform's existing $4.99 a month subscription (ad-free,
 badge, charity). Rabbit Pets honours it:
 
-- **+25% clover**, multiplying the final clover rate, so "+25%" means
+- **+25% carrots**, multiplying the final carrot rate, so "+25%" means
   exactly that at every stage. It's the only multiplier in the game;
-  everything else adds.
+  everything else adds. It doesn't apply to the platform's clover
+  (shared-progression.md §11 Q7).
 - **One Supporter-only cosmetic each event** (§3.3), such as a scarf or a
   burrow ornament. Friends see it when they visit.
 - **Nothing else is closed off.** Every item, track and goal is open to
@@ -822,25 +856,27 @@ badge, charity). Rabbit Pets honours it:
 signed-in user gains a `supporter: boolean`, read from
 `is_user_oddsrabbit_subscriber()`, and every game can choose to honour it.
 
-### 6.3 What Rabbit Pets does now, to be ready
+### 6.4 What Rabbit Pets does now, to be ready
 
 1. **Every earn goes through `earn(reason)`** with a running total per
-   reason (§5). When the server wallet arrives, each reason and its daily
-   cap moves across one for one.
-2. **No transfers between players.** Friends' clover is **created**, not
-   moved from the sender's balance. Keep it that way, or bought clover
-   becomes tradeable (resale, stolen cards, laundering through spare
-   accounts).
+   reason (§5), the warp included, so what each source pays can be read off
+   any save.
+2. **No transfers between players.** Friends' carrots are **created**, not
+   moved from the sender's balance. Keep it that way, or carrots bought
+   through warps become tradeable (resale, stolen cards, laundering through
+   spare accounts).
 3. **Which friends count, and the limit of 5 a day** (§2.2) limit
-   farming with spare accounts. While clover is free, a verified email is
-   enough. Once it has a price, tighten this: an account age, or activity
-   on several days, before a friend's clover counts.
+   farming with spare accounts. A verified email is enough today. If clover
+   is ever sold, tighten this: an account age, or activity on several days,
+   before a friend's carrots count.
 4. **Some goals money can't buy** (§4): bond, streak and friend unlocks
-   stay earn-only, so paying speeds you up without buying everything.
+   stay earn-only, so a warp speeds you up without buying everything.
 
-Until the wallet is on the server, clover lives in `v1:pet` and can be
-edited with devtools. That's acceptable while nothing is sold: a cheater
-only spoils their own game.
+Carrots stay in `v1:pet`, worked out on the device, and can be edited with
+devtools. The server wallet for the game's own currency, which an earlier
+draft of the shared-progression proposal planned, was dropped (§5.3 there).
+That's acceptable because carrots never become clover: a cheater only spoils
+their own game. Clover, which can be sold, lives only on the server.
 
 ## 7. Open questions
 

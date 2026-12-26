@@ -9,7 +9,9 @@ import { onVacation, pickFind, ownsToy, type Plot } from './extras';
 import { conditionsAt, critterAt, leavesKeepsake, stayMs, visitClover } from './wildlife';
 import { hoursOut, isOut, trip, tripLoot, unpack, type Loot } from './forage';
 import { bondLevel, earn, settleLumps, type EarnReason, type Lump } from './economy';
+import { RENAME_MARK } from './carrots';
 import type { StarterState } from './starter';
+import type { WarpState } from './warp';
 import type { YardState } from './yard';
 
 export { bondLevel } from './economy';
@@ -119,8 +121,10 @@ export interface PetState {
   cloverCarry?: number;
   /** Clover earned so far, by reason. */
   earned?: Partial<Record<EarnReason, number>>;
-  /** One-off payouts already made: `bond:3`, `streak:7`… */
+  /** One-off payouts already made: `bond:3`, `streak:7`… (and one-time notes shown: carrots.ts RENAME_MARK) */
   paid?: string[];
+  /** Time warps bought with the platform's clover: one in flight, and keys already paid (warp.ts). */
+  warp?: WarpState;
   /** Friend rewards paid today, by kind (only the first few a day pay). */
   friendToday?: { day: string; counts: Partial<Record<'visit' | 'giftSent' | 'hosted' | 'giftClover', number>> };
   /** Friendship by friend uuid: a point a day each way; enough makes a best friend. */
@@ -176,7 +180,8 @@ export function newPet(petId: string, name: string, coat: Coat, nowMs: number, t
     clover: CLOVER.start,
     gift: { lastClaimDay: null, streak: 0 },
     visitorsClaimed: [],
-    paid: [],
+    // born after clover was renamed carrots: nothing to tell her (carrots.ts)
+    paid: [RENAME_MARK],
   };
 }
 

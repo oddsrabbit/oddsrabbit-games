@@ -173,7 +173,8 @@ export const SHOP_ART = {
   kite: ['....r....', '...rrr...', '..rrwrr..', '.rrrwrrr.', 'rrrrwrrrr', '.bbbwbbb.', '..bbwbb..', '...bbb...', '....b....', '....n....', '...n.....', '....n....'],
 
   // ---------------------------------------------------------------- yard buildings
-  patch: ['.g.gG.g..g.', 'gGgGgGgGgGg', '.GgGgGgGgG.', 'nnnnnnnnnnn', 'NnNnNnNnNnN'],
+  // the carrot patch: four carrots in a strip of soil
+  patch: ['.g..g..g..g', 'gG.gG.gG.gG', 'OO.OO.OO.OO', 'oOnoOnoOnoO', 'NnNnNnNnNnN'],
   hive: ['...yy...', '..yYyY..', '.yYYYYy.', 'yyyyyyyy', 'YYYYYYYY', 'yyyxyyyy', 'YYYYYYYY', '.yyyyyy.', '..nnnn..'],
   log: ['.r.w.r......', 'rrrwrrr.w...', '.w.nnnnnnrrr', '..nNnNnNnNw.', 'nnnnnnnnnnnn', 'nNnNnNnNnNnf', 'nnnnnnnnnnnf', '.NNNNNNNNNN.'],
   shed: ['....nnnn....', '...nNNNNn...', '..nNNNNNNn..', '.nNNNNNNNNn.', 'nNNNNNNNNNNn', '.uuuuuuuuuu.', '.uuuxxxxuuu.', '.uUuxxxxuUu.', '.uuuxxxxuuu.', '.UUUUUUUUUU.'],

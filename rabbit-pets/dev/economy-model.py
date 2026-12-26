@@ -33,6 +33,17 @@ CRITTER_PER_DAY = 1.3 * 7.76
 # berries and a find, which aren't counted. Players' `trips` a day below.
 FORAGE_TRIP = 40
 SUPPORTER = 1.25
+# A carrot meal costs 1 carrot (2026-11-23, shared-progression.md §5.1): her
+# hunger falls ~60 a day and a carrot restores 25, so about 2.5 a day. Greens
+# stay free.
+MEALS_PER_DAY = 2.5
+
+# The time warp (src/warp.ts, shared-progression.md §5.2): bought with the
+# platform's clover, at most WARPS_PER_WEEK. It pays WARP_HOURS of a typical
+# day at her level: her gift and a capped day of care at her rate, one harvest
+# of each bed, and a day of the yard; at least WARP_FLOOR. Flat.
+WARP_HOURS, WARP_FLOOR, WARPS_PER_WEEK = 8, 50, 2
+WARP_DAYS = (3, 6)  # the days of each week a warp is bought, when warps=True
 
 # Friends: clover for the first FRIEND_PAID of each kind a day (§2.2).
 FRIEND_PAID = 5
@@ -112,8 +123,17 @@ def bond_pct(level):
     return 0.10 * min(level - 1, 6) + 0.02 * max(0, level - 7)
 
 
-def run(p, days=365, supporter=False, meadow=True):
+def warp_size(streak, rate, plots, soil, yard):
+    """What one warp pays (src/warp.ts warpCarrots), before Supporter."""
+    gift = min(GIFT_MAX, GIFT_BASE + GIFT_STEP * (max(1, streak) - 1))
+    day = (gift + CARE_CAP * CARE_CLOVER) * rate + plots * (10 + 4 * soil) \
+        + sum(YARD[k][1] * c for k, c in yard.items()) * 24
+    return max(WARP_FLOOR, round(day * WARP_HOURS / 24))
+
+
+def run(p, days=365, supporter=False, meadow=True, warps=False):
     bal = total = START
+    warped = 0
     bond = 0
     level = 1
     plots, soil, can = 1, 0, False
@@ -147,7 +167,11 @@ def run(p, days=365, supporter=False, meadow=True):
         garden = plots * cycles * (10 + 4 * soil) * sup  # sprouts: free seeds, 10 clover +4 a soil level
         boost = {k: BOOST * sum(1 for m in pieces if MEADOW[m][1] == k) for k in YARD}
         yard_out = sum(YARD[k][1] * c * (1 + boost[k]) for k, c in yard.items()) * 24 * sup
-        income = active + garden + yard_out
+        income = active + garden + yard_out - MEALS_PER_DAY
+        if warps and d % 7 in WARP_DAYS:
+            w = warp_size(streak, rate, plots, soil, yard) * sup
+            warped += w
+            lump += w
         bal += income + lump
         total += income + lump
 
@@ -173,7 +197,8 @@ def run(p, days=365, supporter=False, meadow=True):
         if not opts:  # everything bought: nothing left to spend on
             out[d] = dict(income=round(income), active=round(active), garden=round(garden),
                           yard=round(yard_out), total=round(total), bond=level, soil=soil,
-                          rate=round(rate, 2), buildings=dict(yard), boosts=list(boosts), gate=gate_day)
+                          rate=round(rate, 2), buildings=dict(yard), boosts=list(boosts), gate=gate_day,
+                          warped=round(warped))
             continue
         kind, cost = min(opts, key=lambda o: o[1])
         # A shopper (cadence()) buys whatever is cheapest as soon as they can;
@@ -205,7 +230,8 @@ def run(p, days=365, supporter=False, meadow=True):
                 can = can or kind == 'can'
         out[d] = dict(income=round(income), active=round(active), garden=round(garden),
                       yard=round(yard_out), total=round(total), bond=level, soil=soil,
-                      rate=round(rate, 2), buildings=dict(yard), boosts=list(boosts), gate=gate_day)
+                      rate=round(rate, 2), buildings=dict(yard), boosts=list(boosts), gate=gate_day,
+                          warped=round(warped))
     return out
 
 
@@ -274,3 +300,19 @@ if __name__ == '__main__':
                             for d in (7, 30, 90, 180, 365))
             print(f"  {name:22} {days} | year {o[365]['total']:,} "
                   f"| bond {o[365]['bond']} soil {o[365]['soil']} rate x{o[365]['rate']} yard {o[365]['buildings']}")
+
+    print(f'Time warps ({WARPS_PER_WEEK} a week, {WARP_HOURS} hours, floor {WARP_FLOOR}): one warp, and what a month of them adds to that month\'s income')
+    for name in ('Casual, no friends', 'Casual, 5 friends', 'Engaged, no friends', 'Engaged, 5 friends'):
+        base, w = run(PLAYERS[name]), run(PLAYERS[name], warps=True)
+        sizes = []
+        for d in (3, 31, 94, 185, 360):  # warp days near d7/30/90/180/365
+            prev = w[d - 1]['warped'] if d > 1 else 0
+            sizes.append(f"d{d}:{w[d]['warped'] - prev}")
+        months = []
+        for m0, m1 in ((0, 30), (60, 90), (330, 360)):
+            earned = base[m1]['total'] - (base[m0]['total'] if m0 else START)
+            extra = w[m1]['warped'] - (w[m0]['warped'] if m0 else 0)
+            months.append(f"m{m1 // 30}:+{extra:,} (+{100 * extra / earned:.0f}%)")
+        marks = [next(d for d in w if w[d]['total'] >= t) for t in MARKS.values()]
+        plain = [next(d for d in base if base[d]['total'] >= t) for t in MARKS.values()]
+        print(f"  {name:22} warp {' '.join(sizes)} | {' '.join(months)} | ladder days {plain} -> {marks}")

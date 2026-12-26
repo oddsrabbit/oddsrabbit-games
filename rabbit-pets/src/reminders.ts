@@ -33,7 +33,7 @@ export interface Reminder {
 const READY_LINE: Record<CropId, string> = {
   berry: 'The strawberries are ripe in the garden.',
   golden: 'A golden carrot is ready to pull up.',
-  sprout: 'The clover sprouts are ready to pick.',
+  sprout: 'The carrots are ready to pull up.',
 };
 
 /** Pure: what the game would like scheduled, given her state now. */

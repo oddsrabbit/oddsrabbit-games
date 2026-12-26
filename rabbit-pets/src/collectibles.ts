@@ -1,5 +1,5 @@
 // What she can find while you're away, and the sets they make on her shelf.
-// Its own module so the economy (sets count toward the clover rate) and the
+// Its own module so the economy (sets count toward the carrot rate) and the
 // simulation (finds) can both use it without importing each other.
 
 /** Event finds turn up mostly while their event runs (world.ts EVENTS). */
@@ -15,7 +15,8 @@ export const COLLECTIBLES: Collectible[] = [
   { id: 'pinecone', name: 'Pine cone', rarity: 'common' },
   { id: 'button', name: 'Lost button', rarity: 'common' },
   { id: 'marble', name: 'Marble', rarity: 'rare' },
-  { id: 'lucky', name: 'Four-leaf clover', rarity: 'rare' },
+  // `lucky` was a four-leaf clover until 2026-11: that's the platform's clover now
+  { id: 'lucky', name: 'Lucky horseshoe', rarity: 'rare' },
   { id: 'key', name: 'Tiny key', rarity: 'rare' },
   { id: 'star', name: 'Star stone', rarity: 'rare' },
   // seasonal: four per event
@@ -58,7 +59,7 @@ export const EVENT_SHARE = 0.7;
 /** Share of finds that are one of the rare ones. */
 export const RARE_SHARE = 0.12;
 
-/** Sets on the shelf. Completing one raises the clover rate (economy.ts). */
+/** Sets on the shelf. Completing one raises the carrot rate (economy.ts). */
 export interface CollectionSet { id: string; name: string; items: string[]; kind: 'permanent' | 'event' }
 export const COLLECTION_SETS: CollectionSet[] = [
   { id: 'commons', name: 'Everyday finds', items: COLLECTIBLES.filter((c) => c.rarity === 'common').map((c) => c.id), kind: 'permanent' },

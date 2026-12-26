@@ -136,7 +136,7 @@ export const SURFACES: SurfaceDef[] = [
   { id: 'starrywall', name: 'Starry wallpaper', kind: 'wall', price: 500, tier: 2 },
   { id: 'moonwindow', name: 'Moon window', kind: 'window', price: 3000, tier: 4, after: 'fireplace', bond: 5 },
   { id: 'cherryfloor', name: 'Cherry floorboards', kind: 'floor', price: 800, tier: 5, after: 'birchfloor' },
-  { id: 'cloverwall', name: 'Clover wallpaper', kind: 'wall', price: 1000, tier: 5, after: 'starrywall' },
+  { id: 'cloverwall', name: 'Carrot wallpaper', kind: 'wall', price: 1000, tier: 5, after: 'starrywall' },
   { id: 'checkerfloor', name: 'Checkered floor', kind: 'floor', price: 1200, tier: 5, after: 'cherryfloor' },
   { id: 'sunsetwall', name: 'Sunset wallpaper', kind: 'wall', price: 1500, tier: 5, after: 'cloverwall' },
   // saving up, for the second and third months (2026-10-06)

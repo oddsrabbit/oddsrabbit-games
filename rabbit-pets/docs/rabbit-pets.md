@@ -28,7 +28,8 @@ build copies it to `dist/rabbit-pets/`, and the app is registered admin-only in
   saves keep `marking` and `careCounts`; nothing reads them.
 - **Journal [B4]** in `v1:journal`: firsts and milestones, capped at 200.
 - **Garden [C5]**: three plots. Strawberries and golden carrots go to a
-  pantry for the food tray; clover sprouts sell for clover. A garden-ready
+  pantry for the food tray; a bed of carrots (clover sprouts, before
+  the money was renamed) pays carrots. A garden-ready
   reminder joins the others (5 pending at most).
 - **Seasonal events [C7]**: Harvest moon, Spooky week, Winterfest, Spring
   bloom, by local date, each selling limited decor or outfits. Winterfest gives
@@ -37,11 +38,11 @@ build copies it to `dist/rabbit-pets/`, and the app is registered admin-only in
   window with the season's hill colour.
 - **Outfits [E2]**: head and neck slots, drawn onto her sprite.
 - **Collectibles [E3]**: the old "shiny pebble" find became 12 collectibles
-  (4 rare) for a shelf, still 2 clover each.
+  (4 rare) for a shelf, still 2 carrots each.
 - **Holiday mode [G4]**: 1–14 days; needs pause, finds stop, one
   welcome-home reminder.
 - **Carrot catch [D3]**: one 30-second mini-game, 3 plays a day, at most
-  10 clover a play.
+  10 carrots a play.
 - The second row became five tools (Decor, Garden, Play, Bake, More); Share,
   Reminders, the journal, the wardrobe, the shelf and holidays live in
   **More**, under her profile.
@@ -55,8 +56,8 @@ build copies it to `dist/rabbit-pets/`, and the app is registered admin-only in
   player's `OR.storage`.
 - **Gifts [F2]**: `gifts.send/inbox/claim/sentToday`. The platform only
   carries a `kind`: one per friend per UTC day, 10 a day, gone after 7 days,
-  and a claim succeeds once. The game pays out on claim (5 clover, a
-  strawberry or +10 joy), and the sender gets a clover. That's small enough
+  and a claim succeeds once. The game pays out on claim (5 carrots, a
+  strawberry or +10 joy), and the sender gets a carrot. That's small enough
   that pet state didn't need to become server-validated (§8 had feared it
   would).
 - **Home-screen widget [H7]**, in `oddsrabbit-app`: it reads the same snapshot
@@ -64,7 +65,7 @@ build copies it to `dist/rabbit-pets/`, and the app is registered admin-only in
 
 **Changed while building:**
 
-- **Storage is four keys, not five.** Clover, treats and the gift streak live
+- **Storage is four keys, not five.** Carrots (the money), treats and the gift streak live
   in `v1:pet`, so one care action is one write; `v1:burrow` holds decor and
   `v1:settings` the reminder choice and sound; `v1:journal` came with
   update 1.
@@ -75,7 +76,7 @@ build copies it to `dist/rabbit-pets/`, and the app is registered admin-only in
   spots, are converted on load.
 - **The daily visitor [C6] is replaced by wild visitors** (`src/wildlife.ts`):
   eight creatures, picked by the hour, season and weather and seeded like
-  finds, so no server content is needed. Each leaves a little clover and
+  finds, so no server content is needed. Each leaves a few carrots and
   sometimes a keepsake for the Woodland keepsakes set. `content.daily` is
   no longer planned for this game.
 - **Bond levels 2 and 3 unlock decor** (toadstool seat, dandelion jar, star
@@ -121,10 +122,10 @@ build copies it to `dist/rabbit-pets/`, and the app is registered admin-only in
   still works. "Arrange the burrow" moves what's already
   out. Putting a piece out is what counts for Getting started's decor goals. The wardrobe
   and toy box sheets are gone: the Shop has them. Her page has her portrait
-  and bond (what her level adds to the clover rate, and what the next level
-  brings: more rate, its clover bonus and what it opens in the shop),
+  and bond (what her level adds to the carrot rate, and what the next level
+  brings: more rate, its bonus in carrots and what it opens in the shop),
   Wardrobe (to the Shop), Collection and Journal
-  as tiles, the clover rate, and the settings (sound, reminders, holiday,
+  as tiles, the carrot rate, and the settings (sound, reminders, holiday,
   share, start over). Her name in the header opens it too. Bake moved to the
   foot of the Feed tray (Feed opens while she sleeps or is out, just for
   that), with a Baking pill counting down over the burrow; Forage moved to the
@@ -277,7 +278,7 @@ total: the journal is cut to the room the others leave (journal.ts `fitJournal`)
 | --- | --- | --- |
 | `v1:pet` | `petId`, name, coat colour, `bornAtMs`, `lastSimMs`, `rev`, needs, bond, stage, days visited, active timers, daily gift state, streak | Every action, and after catch-up |
 | `v1:burrow` | Placed decor `[{ itemId, x, y, rot }]` | When decorating |
-| `v1:inventory` | Clover, food counts, owned decor | When buying or collecting |
+| `v1:inventory` | Carrots (the money), food counts, owned decor | When buying or collecting |
 | `v1:settings` | Reminder opt-in and which reminder kinds, last known time zone | When settings change |
 | `v1:journal` | Milestones, capped at 200 entries (oldest dropped) | Update 1 [B4] |
 
@@ -346,7 +347,7 @@ structure.
 ### 4.5 Daily gift and streak [C2]
 
 It resets at **05:00 local time**, so a late-night visit still counts as
-"today". Claiming it gives clover and sometimes food. The streak counts
+"today". Claiming it gives carrots and sometimes food. The streak counts
 consecutive days claimed. **A missed day pauses the streak; nothing ever
 resets it.** The streak only ever affects the gift's contents.
 
@@ -359,10 +360,10 @@ server-side under `services/daily-content/`, the same place the other games'
 daily content lives. If it returns `null`, there's no visitor that day and
 the burrow still looks complete. The gift can be claimed once per round key.
 
-### 4.7 Clover, food and decor [E1, E4]
+### 4.7 Carrots, food and decor [E1, E4]
 
-- **Clover** comes from care actions (capped per day), the daily gift and the
-  visitor. It's spent on food and decor. It is never sold for money.
+- **Carrots**, the money (called clover until 2026-11), come from care actions (capped per day), the daily gift and the
+  visitor. They're spent on food and decor. They are never sold for money.
 - **The burrow** is a fixed-size room with a small grid. Decor items have a
   size and snap to the grid. About 30 decor items at launch, some unlocked by
   bond level.
@@ -468,7 +469,7 @@ E1, E4, F3, G1, G2 (as the sign-in screen), G3, H1, H3, H4, H5, H6.
 1. `sim.ts`, `tuning.ts` and tests. The simulation, with no rendering.
 2. Store and clock, running first on `Date.now()` behind `clock.ts`.
 3. Renderer, rabbit, burrow, the four care actions, the away summary.
-4. Timers, daily gift, clover, decor shop and placement.
+4. Timers, daily gift, carrots, decor shop and placement.
 5. Daily visitor content and the `content.daily` wiring.
 6. Deploy the notifications platform work (the migration has run): the
    crontab line for `cron/process-app-scheduled-notifications.php`, and the
@@ -484,7 +485,7 @@ web. The daily-gift reminder arrives at 09:00 local, not at the 05:00 rollover.
 **Phase 2 — update 1 (depth)** — implemented, see the top.
 A6 personality, B3 upbringing looks, B4 journal, C5 garden, C7 seasonal
 events, C8 weather by date, E2 outfits, E3 collectibles shelf, G4 vacation
-mode. Also D3 as a **single** mini-game that earns clover, limited to about 3
+mode. Also D3 as a **single** mini-game that earns carrots, limited to about 3
 plays a day, so it can't turn into the whole game.
 
 **Phase 3 — update 2 (platform)** — implemented, see the top.

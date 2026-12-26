@@ -60,8 +60,8 @@ tap a ripe crop to pick. A growing field wears a little tag with its countdown (
 Pick, Plant, the next plot upgrade, Seeds.
 
 **The yard** (area 2). Seen from above, like the veg patch, the treeline
-and fence running on from it. The shed, then 10 clover patch spots in two
-rows behind the path (a patch is a square of clover, seen from above), 5
+and fence running on from it. The shed, then 10 carrot patch spots in two
+rows behind the path (a patch is a square of soil with carrot tops, seen from above), 5
 hive spots and 5 log spots in front, leaving the right-hand end for her. A
 tall tree and a hedge, with the meadow's gate in it on the path, hide the
 seam with the side-on meadow. Owned buildings sit in the
@@ -73,7 +73,7 @@ with the condition ("After 5 hives"). A chip shows what's waiting ("+43").
 Panel: Collect (with the amount as a badge), Patch, Hive, Log.
 
 **The meadow** (area 3). Locked at first, behind a gate that opens for
-300 clover (§6.3). Once open: grass for outdoor decor, plus the fence to
+300 carrots (§6.3). Once open: grass for outdoor decor, plus the fence to
 hang lights and garlands on. Decorate works as in the burrow: drag, flip,
 put away. Pieces that help the yard say so in the shop ("Beehives make 10%
 more"), and the yard's line shows what's helping ("Sunflowers: +2.4 a day
@@ -194,7 +194,7 @@ layout doesn't change.
 **Accessibility.** The canvas can't be tabbed through, so every tap on the
 scene has a button in the panel (Pick, Plant, Collect, build) and the area
 switch is three real buttons with `aria-current`. The canvas's `aria-label`
-describes the area in view ("The yard: 5 patches, 2 hives, 43 clover
+describes the area in view ("The yard: 5 patches, 2 hives, 43 carrots
 waiting").
 
 ## 5. Plan
@@ -223,7 +223,7 @@ waiting").
    - The `lawn` and `fence` zones, which also mark a piece as outdoor (§3).
    - Decorate in the meadow. The shop shows a piece in the room it
      belongs to.
-   - Opening the meadow (300 clover), and step 6's goal becomes "Open the
+   - Opening the meadow (300 carrots), and step 6's goal becomes "Open the
      meadow" (§6.2, §6.3).
    - All eight outdoor pieces (§6.1), and the six helping the yard
      (`pet.meadow`, `boost` on `DecorDef`, `perHour`; §3, §6.5), with tests
@@ -264,11 +264,11 @@ decor; the meadow's gate stays shut, with a signpost saying it opens soon.
 3. **The meadow starts locked.** The veg patch and the yard are open from
    the start; the meadow is behind a closed gate at the right edge of the
    yard. Tap it (or the third dot) and you get the offer: **open the
-   meadow for 300 clover**. The gate is a one-off purchase, saved like the
+   meadow for 300 carrots**. The gate is a one-off purchase, saved like the
    garden upgrades (`upgrades: ['meadow']`). Before it's opened, the third
    area shows over the fence: a glimpse of the meadow and the gate's
    price, so there's something to look forward to. Opening it is worth
-   the clover because the meadow is where the yard's help comes from.
+   the carrots because the meadow is where the yard's help comes from.
 4. **The garden has the day's weather**, the same weather the burrow's
    window shows. Rain, snow and autumn leaves fall across the whole
    strip, and the sky goes grey for cloud and rain. It uses the particles
@@ -281,13 +281,13 @@ decor; the meadow's gate stays shut, with a signpost saying it opens soon.
 
    | Piece | Price | Helps |
    |---|---|---|
-   | Stepping stones, birdbath | 400, 500 | Clover patches (+0.6 a day each) |
+   | Stepping stones, birdbath | 400, 500 | Carrot patches (+0.6 a day each) |
    | Sunflower patch, trellis arch | 1,200, 1,500 | Beehives (+2.4 a day each) |
    | Wheelbarrow, garden gnome | 4,000, 4,500 | Mushroom logs (+4.8 a day each) |
 
    The rules: where a piece stands never matters, only that it's out; the
    help is a per-building amount, not a multiplier; and no piece is ever a
    better deal than the first building of its kind. The numbers, and what
-   they do to a year's clover (about +5%), are in
+   they do to a year's carrots (about +5%), are in
    [`rabbit-pets-economy.md`](./rabbit-pets-economy.md) §2.6, from
    `dev/economy-model.py`.

@@ -245,9 +245,10 @@ const PLANTS: Record<string, string[]> = {
   leafy: ['.g.g.', 'gglgg', '.GGG.'],
   berry: ['.g.g.', 'grlrg', 'rRGrR', '.GGG.'],
   golden: ['.g.g.', '.glg.', '.yGy.', '..o..'],
-  sprout3: ['gg.gg', 'glGlg', '.gGg.', '..G..'],
+  // carrots, ready: their tops, and orange shoulders showing above the soil
+  sprout3: ['g.g.g', 'glGlg', '.oGo.', '..O..'],
 };
-const PLANT_PAL = { g: '6DB84A', G: '3F7A2E', l: 'A6D877', r: 'E4566F', R: 'B03550', o: 'F08A3C', y: 'F6D24A', k: '3B2922' };
+const PLANT_PAL = { g: '6DB84A', G: '3F7A2E', l: 'A6D877', r: 'E4566F', R: 'B03550', o: 'F08A3C', O: 'C8622A', y: 'F6D24A', k: '3B2922' };
 
 /**
  * A bought field, `FIELD.w`×`FIELD.h`, seen from above: soil in three
@@ -285,20 +286,21 @@ export function drawField(season: Season, crop: 'berry' | 'golden' | 'sprout' | 
 }
 
 /**
- * A clover patch in the yard, seen from above: a little square of soil thick
- * with clover, its front edge showing. 11×7, like the spot it's built in.
+ * A carrot patch in the yard, seen from above: a little square of soil with
+ * two rows of carrot tops, each with its orange crown showing, and the front
+ * edge. 11×7, like the spot it's built in. (Named from when it was a clover patch.)
  */
 export function drawCloverPatch(season: Season): PixelGrid {
   const lines = [
-    '.GgGgGgGgG.',
-    'GgLgGgLgGgG',
-    'gGgGLgGgGLg',
-    'GgLgGgGLgGG',
-    'gGgGgLgGgGg',
+    'gLgdgLgdgLg',
+    'GOGdGOGdGOG',
+    'dsdddsdddsd',
+    'gLgdgLgdgLg',
+    'GOGdGOGdGOG',
     'nnnnnnnnnnn',
     'NnNnNnNnNnN',
   ];
-  const g = rows(lines, { g: '6DB84A', G: '3F7A2E', L: 'A6D877', n: '8A5A3C', N: '5E3B26' });
+  const g = rows(lines, { g: '6DB84A', G: '3F7A2E', L: 'A6D877', O: 'F08A3C', d: '6B4128', s: '553220', n: '8A5A3C', N: '5E3B26' });
   if (season === 'winter') for (const x of [1, 4, 7, 9]) g.px[0]![x] = hex('FFFFFF');
   return g;
 }
@@ -308,8 +310,8 @@ export function drawPadlock(): PixelGrid {
   return rows(['.kkk.', '.k.k.', 'kkkkk', 'kmMmk', 'kmkmk', 'kkkkk'], { k: '4A3A30', m: 'D8DCE3', M: 'F4F6F9' });
 }
 
-/** A clover leaf, 5x5, for a price tag. */
-const CLOVER_MARK = ['gg.gg', 'gGgGg', '.GkG.', 'gGgGg', 'gg.gg'];
+/** A carrot, the money, 5x5, for a price tag. */
+const CLOVER_MARK = ['g.G.g', '.gGg.', 'OOOOo', '.OOo.', '..O..'];
 
 /** The signpost by the meadow's gate: a plain board on a post. */
 export function drawSignpost(): PixelGrid {
@@ -391,7 +393,7 @@ const TIMER_FONT: Record<string, string[]> = {
 /**
  * A little paper tag on a field, 9 rows high: a
  * growing field's countdown (garden.ts timerLabel), or a field for sale's
- * price after a clover. `lit` (you can afford it): warmer paper in a green
+ * price after a carrot. `lit` (you can afford it): warmer paper in a green
  * edge, so it reads as ready to tap.
  */
 export function drawTag(label: string, clover = false, lit = false): PixelGrid {
@@ -406,7 +408,7 @@ export function drawTag(label: string, clover = false, lit = false): PixelGrid {
     if (edge && (x === 0 || x === w - 1) && (y === 0 || y === h - 1)) continue;
     g.px[y]![x] = hex(edge ? (lit ? '3F7A2E' : WOOD.woodD) : lit ? 'FFF2B0' : 'F2DDB4');
   }
-  const cloverPal: Record<string, string> = { g: '5FA947', G: '3F7A2E', k: '2E5A22' };
+  const cloverPal: Record<string, string> = { g: '5FA947', G: '3F7A2E', O: 'F08A3C', o: 'C8622A' };
   let x0 = 2;
   for (const glyph of glyphs) {
     const pal = glyph === CLOVER_MARK ? cloverPal : { '#': '3B2922' };

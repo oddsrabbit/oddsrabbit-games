@@ -4330,14 +4330,36 @@ async function spendWarp(key: string, opts: { quiet?: boolean } = {}): Promise<v
   }
 }
 
-/** Buy a warp: record it (key and carrots) before the spend goes, then send it. */
-function buyWarp(): void {
+/**
+ * Buy a warp: record it (key and carrots) in her save, and only once it's
+ * really stored send the spend. Otherwise clover could be charged for a warp
+ * no save remembers. Not stored: nothing is sent, and the warp is forgotten.
+ */
+async function buyWarp(): Promise<void> {
   if (walletBusy) return;
+  walletBusy = true;
   const nonce = crypto.getRandomValues(new Uint32Array(2)).join('');
-  const started = startWarp(pet, newWarpKey(pet.petId, now(), nonce), now());
-  pet = started.state;
+  const { state, key } = startWarp(pet, newWarpKey(pet.petId, now(), nonce), now());
+  pet = state;
   savePet();
-  void spendWarp(started.key);
+  const stored = await warpStored(key).catch(() => false);
+  walletBusy = false;
+  if (!pet) return; // started over on another device meanwhile
+  if (stored) { await spendWarp(key); return; }
+  if (warpOf(pet).pending?.key === key) { pet = dropWarp(pet, key); savePet(); }
+  play('nope');
+  toast("Couldn't save just now, so no clover was spent. Try again in a moment.");
+}
+
+/**
+ * Whether the warp `key` is in her stored save, after writing what's queued.
+ * Read back, because flush() also resolves when the write failed or was
+ * dropped for another device's newer copy (othersHaventWritten).
+ */
+async function warpStored(key: string): Promise<boolean> {
+  await saver.flush();
+  const r = await loadPet(OR);
+  return r.kind === 'ok' && warpOf(r.value).pending?.key === key;
 }
 
 /** The carrot count everywhere it shows, after a warp paid. */
@@ -4358,7 +4380,8 @@ function openCloverShelf(): void {
     const warp = w.items.find((i) => i.item === WARP_ITEM);
     const rows: Node[] = [];
     if (warp) {
-      const gives = warpOf(pet).pending?.carrots ?? warpCarrots(pet);
+      // what it pays, as earn() will: Supporter's bonus on top
+      const gives = Math.floor((warpOf(pet).pending?.carrots ?? warpCarrots(pet)) * (pet.supporter ? SUPPORTER_BONUS : 1));
       const left = warp.remaining;
       const sold = left !== null && left <= 0;
       const broke = w.balance < warp.price;
@@ -4368,7 +4391,7 @@ function openCloverShelf(): void {
       if (sold || broke || walletBusy) buy.disabled = true;
       buy.addEventListener('click', () => {
         if (pending) { void spendWarp(warpOf(pet).pending!.key); close(); return; }
-        buyWarp();
+        void buyWarp();
         close();
       });
       const why = sold ? "That's this week's two. More on Monday."

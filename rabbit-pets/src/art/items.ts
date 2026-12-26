@@ -9,6 +9,7 @@ const C: Record<string, string> = {
   y: 'F6D24A', Y: 'D5A12A', w: 'FFFFFF', b: 'BFE3F2', B: '8FC3E8', p: 'F3A6B3', P: 'DE8697',
   n: '8A5A3C', N: '5E3B26', m: 'F4E3B5', s: 'FFF6C8', h: '8B6A52', H: '5C4333', f: 'EFD2AE',
   F: 'CFA982', c: 'F7EEDC', C: 'D9C9A8', T: 'B38F63', e: 'A8E0C8', E: '6FBF9E', v: '9A7FD1', V: '6E55A8',
+  a: '9AA3AD', A: '6B737C',
 };
 
 const GRIDS: Record<string, string[]> = {
@@ -22,7 +23,10 @@ const GRIDS: Record<string, string[]> = {
   greens: [
     '..k..k.....', '.kgk.kgk...', '.kggkggk.k.', 'kgGgkgGgkgk', '.kgGgGgGgk.', '..kgGgGgk..', '...kgGgk...', '....kGk....', '....kGk....', '....kkk....',
   ],
-  clover: ['.kk.kk.', 'kggkgGk', 'kgGkGgk', '.kkgkk.', 'kGgkggk', 'kggkgGk', '.kk.kk.', '...k...', '..k....'],
+  // the money's icon: a little carrot. (Its id is from when the money was clover, the platform's currency now.)
+  clover: ['.k.k.k.', 'kgkGkgk', '.kgGgk.', 'kOOOOok', 'kOoOOok', '.kOOok.', '.koOOk.', '..kOk..', '...k...'],
+  // a clover leaf, the plant: the guest book's clover stamp and its Meadow cover (guestbook.ts stampArt)
+  cloverleaf: ['.kk.kk.', 'kggkgGk', 'kgGkGgk', '.kkgkk.', 'kGgkggk', 'kggkgGk', '.kk.kk.', '...k...', '..k....'],
   heart: ['.kk.kk.', 'krrkrrk', 'krwrrrk', 'krrrrRk', '.krrRk.', '..kRk..', '...k...'],
   gift: [
     '..kk...kk..', '.kyYk.kyYk.', '..kkkykkk..', 'kkkkkykkkkk', 'krrrryrrrRk', 'kkkkkykkkkk',
@@ -78,7 +82,8 @@ const GRIDS: Record<string, string[]> = {
   pinecone: ['...kk...', '..kNNk..', '.kNnnNk.', '.knNNnk.', 'kNnnnnNk', '.knNNnk.', '..kNNk..', '...kk...'],
   button: ['.kkkkk.', 'krrrrrk', 'krkrkrk', 'krrrrrk', 'krkrkrk', 'krrrrRk', '.kkkkk.'],
   marble: ['..kkk..', '.kbwbk.', 'kbwbgBk', 'kbggbBk', 'kbbgBBk', '.kBBBk.', '..kkk..'],
-  lucky: ['.kk.kk.', 'kgGkGgk', 'kGgkgGk', '.kkykk.', 'kGgkgGk', 'kgGkGgk', '.kk.kk.', '...k...', '..k....'],
+  // the lucky horseshoe, ends up to keep the luck in (a four-leaf clover until 2026-11: that's the platform's icon)
+  lucky: ['kkkkk.kkkkk', 'kwaak.kaaAk', 'kakak.kakAk', 'kaaak.kaaAk', 'kakak.kakAk', 'kaaakkkaaAk', '.kaaaaaaAk.', '..kkkkkkk..'],
   key: ['.kkk......', 'kyyyk.....', 'ky.ykkkkkk', 'kyyyyyyyyk', '.kkkkkykyk', '......k.k.'],
   // symmetric about the middle column (it leaned: its arms and feet were off by one)
   star: ['....k....', '...kyk...', 'kkkyyykkk', 'kyyyyyyYk', '.kyyyyYk.', '..kyyyk..', '.kyyYyYk.', '.kyk.kYk.', '.kk...kk.'],

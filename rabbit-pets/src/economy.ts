@@ -26,7 +26,10 @@ import {
 export type EarnReason =
   | 'gift' | 'care' | 'find' | 'visit' | 'hosted' | 'giftSent' | 'giftClover'
   | 'harvest' | 'yard' | 'critter' | 'forage'
-  | 'milestone' | 'starter' | 'goal' | 'bond' | 'invite' | 'friendMilestone';
+  | 'milestone' | 'starter' | 'goal' | 'bond' | 'invite' | 'friendMilestone'
+  // A time warp bought with the platform's clover (warp.ts): already worked
+  // out at her rate, so flat here, like the yard.
+  | 'warp';
 
 // Friend clover (visit, hosted, giftClover) is flat: what it says is what you get.
 const ACTIVE: ReadonlySet<EarnReason> = new Set(['gift', 'care', 'find', 'critter', 'forage']);

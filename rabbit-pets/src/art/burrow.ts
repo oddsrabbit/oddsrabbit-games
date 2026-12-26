@@ -32,7 +32,7 @@ const WALLS: Record<string, [string, string, string, string]> = {
   plainwall: ['C99A6B', 'B98A5C', 'D8AE82', '9E6F47'],
   daisywall: ['F1E3C4', 'E6D3AE', 'FFF4DA', 'C9A77B'],
   starrywall: ['2F3A66', '28325A', '3B4878', '1E2645'],
-  cloverwall: ['CFE8B8', 'BFDDA5', 'DDF0CB', '8FB870'],
+  cloverwall: ['CFE8B8', 'BFDDA5', 'DDF0CB', '8FB870'], // the carrot wallpaper: carrots on mint
   sunsetwall: ['F7C58A', 'EFB277', 'FAD6A4', 'C97A5A'],
   stripewall: ['FCE4EA', 'F6D3DC', 'FFF1F4', 'D49AA8'],
   heartwall: ['FBEBD8', 'F2DDC4', 'FFF6EA', 'D2A986'],
@@ -165,9 +165,11 @@ function wallpaper(px: RGBA[][], id: string, isPaper: (c: RGBA) => boolean): voi
       else put(x, y, i % 2 ? star : dim);
     }
   } else if (id === 'cloverwall') {
-    const leaf = hex('86C95E'), dark = hex('4E8C3A');
-    for (let y = 7; y < FLOOR_Y - 2; y += 8) for (let x = 3 + (Math.floor(y / 8) % 2) * 4; x < SCENE_W - 3; x += 8) {
-      put(x, y, dark); put(x - 1, y, leaf); put(x + 1, y, leaf); put(x, y - 1, leaf); put(x, y + 1, dark);
+    // little carrots, staggered: two leaves and a stem over an orange root
+    const leaf = hex('86C95E'), dark = hex('4E8C3A'), root = hex('F08A3C'), rootD = hex('C8622A');
+    for (let y = 8; y < FLOOR_Y - 3; y += 9) for (let x = 3 + (Math.floor(y / 9) % 2) * 4; x < SCENE_W - 3; x += 8) {
+      put(x - 1, y - 2, leaf); put(x + 1, y - 2, leaf); put(x, y - 1, dark);
+      put(x - 1, y, root); put(x, y, root); put(x + 1, y, rootD); put(x, y + 1, root); put(x, y + 2, rootD);
     }
   } else if (id === 'stripewall') {
     const stripe = hex('F3A6B3');

@@ -58,11 +58,14 @@ export const TIMERS = {
 } as const;
 
 /**
- * What she can be fed. Carrot and greens are free and always there; a
- * strawberry costs clover; an oat treat comes from the pantry (bake it first).
+ * What she can be fed (`clover`: its price in carrots, the money). A carrot
+ * comes out of the same stash as the money, so it costs 1 (the shared
+ * progression proposal §5.1); greens are free and always there, so she can
+ * always be fed. A strawberry costs 3; an oat treat comes from the pantry
+ * (bake it first).
  */
 export const FOODS = {
-  carrot: { hunger: 25, happy: 0, clover: 0, pantry: false },
+  carrot: { hunger: 25, happy: 0, clover: 1, pantry: false },
   greens: { hunger: 15, happy: 5, clover: 0, pantry: false },
   strawberry: { hunger: 20, happy: 15, clover: 3, pantry: false },
   treat: { hunger: 50, happy: 10, clover: 0, pantry: true },
@@ -70,9 +73,9 @@ export const FOODS = {
   golden: { hunger: 40, happy: 15, clover: 0, pantry: true },
 } as const;
 /**
- * How she reacts to each food, rolled every time she eats. What you paid
- * clover for or baked is far more likely to delight her; the free foods can
- * still surprise you. The rest of each row is "happy" (the food's usual effect).
+ * How she reacts to each food, rolled every time she eats. A berry or
+ * something baked is far more likely to delight her; the everyday carrot and
+ * greens can still surprise you. The rest of each row is "happy" (the food's usual effect).
  *   loves: the food's effect plus LOVES_BONUS_HAPPY joy, with hearts
  *   okay:  the food's hunger only, none of its joy
  */
@@ -264,4 +267,14 @@ export const FORAGE = {
  * neither the prize nor a find.
  */
 export const RAFFLE = { ticket: 100, odds: 0.1, guaranteeBy: 10 } as const;
+
+/**
+ * The time warp (warp.ts), bought with the platform's clover: `hours` of a
+ * typical day at her level, at least `floor`. Its clover price and the limit
+ * of two a week are the server's (WalletCatalog `warp-8h`). In the model
+ * (dev/economy-model.py) two a week add about 6–9% to a casual player's
+ * month, 3–6% to an engaged one's. `keepPaid`: keys remembered so a replayed
+ * spend never pays twice.
+ */
+export const WARP = { hours: 8, floor: 50, keepPaid: 20 } as const;
 
