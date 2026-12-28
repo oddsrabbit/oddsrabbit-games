@@ -1,0 +1,66 @@
+/* Sea Battle, over the shared match screens (../src/match/match.css): a paper
+   chart on dark blue water. */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./fonts/bricolage-grotesque-800-latin.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+:root { --display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif; --band: #f3e6c8; }
+html[data-theme="dark"] .list-band { filter: brightness(0.82); }
+
+html[data-screen="match"] { --water: #27455c; --oddsrabbit-edge-top: var(--water); }
+html[data-theme="dark"][data-screen="match"] { --water: #1a2f40; }
+html[data-screen="match"], html[data-screen="match"] body {
+  background: var(--water) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='98' height='38'%3E%3Cpath d='M0 19q24-9 49 0t49 0' stroke='%23fff' stroke-opacity='.07' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+  background-attachment: fixed;
+}
+/* Words straight on the water are cream; anything on a card is ink on paper. */
+.screen-match { --ink: #f3e6c8; --muted: #bccbd2; --turn: #f1c979; --line: #5f7c90; color: var(--ink); }
+.screen-match :is(.player, .icon-button, .back-button, .wait-bar, .review-bar, .over-card, .stall, .share-card, .subtle, .sea-swap) {
+  --card: #f7edd6; --bg: #eadbb8; --ink: #22384a; --muted: #55656f; --line: #b9ac8c; --turn: #1d5236; --up-bg: #dcefe3; --up-ink: #17603d; color: var(--ink);
+}
+
+/* The match behind the result stays under water, not fog. */
+.screen-match .game-over { --bg: var(--water); }
+
+.sea-board { width: 100%; height: 100%; max-width: 1100px; touch-action: manipulation; }
+.sea-board svg { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
+.sea-label { font: 700 14px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #f3e6c8; }
+.sea-name { font: 700 18.5px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #f3e6c8; }
+.sea-pointer { fill: #e08a1e; animation: point 0.7s ease-in-out infinite alternate; }
+.sea-square { cursor: crosshair; outline: none; }
+.sea-square[aria-disabled="true"] { cursor: default; }
+.sea-square:focus-visible { stroke: #b0341f; stroke-width: 3; }
+.sea-aim rect { fill: #b0341f; fill-opacity: 0.2; stroke: #b0341f; stroke-width: 3.5; }
+.sea-aim circle { fill: #b0341f; }
+.sea-boat { cursor: grab; outline: none; touch-action: none; }
+.sea-box { fill: transparent; stroke: none; stroke-width: 3.5; }
+.sea-box.is-chosen, .sea-boat:focus-visible .sea-box { stroke: #2f4a63; }
+.sea-box.is-clash { stroke: #b0341f; fill: #b0341f; fill-opacity: 0.18; }
+/* --t is how far in an animation already is (a negative delay), so a redraw doesn't restart it. */
+.sea-incoming { animation: incoming 0.4s var(--t) cubic-bezier(0.5, 0, 0.8, 0.5) both; }
+.is-landing { animation: land 0.25s calc(var(--t) + 0.38s) cubic-bezier(0.2, 0.9, 0.4, 1.3) both; }
+.is-leaving { animation: leaving 0.1s calc(var(--t) + 0.42s) linear both; }
+.sea-burst { animation: burst 0.6s calc(var(--t) + 0.38s) ease-out both; }
+.sea-burst.is-late { animation-delay: calc(var(--t) + 0.55s); }
+.is-struck { animation: struck 0.32s calc(var(--t) + 0.38s) linear both; }
+.is-turning { animation: turning 0.35s var(--t) ease-out both; }
+.sea-impact { pointer-events: none; }
+.turn-strip.is-holding, .turn-strip.is-holding ~ .last-move { visibility: hidden; }
+.is-lighting { animation: lighting 0.3s var(--t) ease-out both; }
+@keyframes lighting { from { opacity: 0.6; } }
+@keyframes point { to { transform: translateY(6px); } }
+@keyframes incoming { from { transform: scale(4); opacity: 0; } 30% { opacity: 1; } 99% { transform: scale(0.9); opacity: 1; } to { transform: scale(0.9); opacity: 0; } }
+@keyframes land { from { transform: scale(1.7); opacity: 0; } }
+@keyframes leaving { to { opacity: 0; } }
+@keyframes burst { from { transform: scale(0.4); opacity: 1; } to { transform: scale(2.1); opacity: 0; } }
+@keyframes struck { 20% { transform: translate(-4px, 2px); } 45% { transform: translate(4px, -2px); } 70% { transform: translate(-2px, 1px); } }
+@keyframes turning { from { opacity: 0; transform: translateY(18px); } }
+@media (prefers-reduced-motion: reduce) { .is-landing, .is-struck, .is-turning, .is-lighting, .sea-pointer { animation: none; } .sea-impact, .is-leaving { display: none; } }
+
+.sea-actions { display: flex; gap: 8px; width: 100%; max-width: 520px; margin: 0 auto; }
+.sea-actions .subtle { flex: 1; font-size: 15px; font-weight: 700; }
+.sea-actions .primary { flex: 2; padding: 13px 16px; font-size: 16px; }
+.sea-swap { margin: -8px 0 -14px auto; min-height: 40px; padding: 8px 14px; font-size: 13px; font-weight: 700; border-radius: 12px; }
+.sea-swap[hidden] { display: none; }

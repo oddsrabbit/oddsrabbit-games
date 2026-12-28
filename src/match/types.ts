@@ -14,6 +14,8 @@ export interface BoardState {
 export interface BoardApi {
   /** Under the board, for the game's own buttons. Hidden while it isn't the player's turn. */
   controls: HTMLElement;
+  /** The line that says whose turn it is, for one small button at its end. Hidden once the game is over. */
+  strip: HTMLElement;
   /**
    * Send a move. Resolves true once the server has taken it, and `show()` has
    * run with the new view. On false the reason is already on screen, and
@@ -40,6 +42,8 @@ export interface GameRules<S> {
   outcome(state: S): { winner: number | null } | null;
   /** What a seat may see. */
   view(state: S, seat: number): Record<string, unknown>;
+  /** `recap` on list rows and views, where the server's rules send one (MatchRecap). */
+  recap?(state: S): Record<string, unknown> | null;
 }
 
 /** The computer opponent, for a two-player game (computer.ts). */
@@ -50,6 +54,8 @@ export interface ComputerPlayer<S = any> {
   levels: { id: string; name: string; blurb: string }[];
   /** A legal move. Runs on the page's own thread, so keep it under a few hundred ms. */
   choose(state: S, seat: number, level: string, random: () => number): Record<string, unknown>;
+  /** False in a game with secrets, where taking a move back would be a free look. */
+  undo?: boolean;
 }
 
 /** Everything the shared screens need from a game. */

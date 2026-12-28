@@ -108,6 +108,15 @@ test('taking back returns to the turn before the last move, whoever moved since'
   mock.timers.reset();
 });
 
+test('a game with secrets has no take-backs', () => {
+  const computer = { rules, levels: [{ id: 'easy', name: 'Easy', blurb: '' }], choose: () => ({ col: 6 }), undo: false };
+  const games = createLocalGames(computer, { gameId: 'connect4', key: 'k', me, storage: null, random: () => 0 });
+  const { matchUuid } = games.create('easy');
+  games.move(matchUuid, { col: 0 });
+  assert.equal(games.canUndo(matchUuid), false);
+  assert.equal(games.undo(matchUuid).lastMove?.move.col, 0);
+});
+
 test('a resigned game is lost, and playing again swaps who starts', () => {
   const games = setup().open();
   const g = games.create('easy');

@@ -146,7 +146,7 @@ export function createLocalGames(computer: ComputerPlayer, options: LocalOptions
       turnStartedAt: null,
       winnerSeat: g.resigned ? 1 - g.seat : outcome?.winner ?? null,
       mySeat: g.seat, mySeatStatus: g.resigned ? 'resigned' : 'joined', isMyTurn: !over && turn === g.seat,
-      updatedAt: new Date(g.updatedAt).toISOString(), lastMove: history.at(-1) ?? null, recap: null,
+      updatedAt: new Date(g.updatedAt).toISOString(), lastMove: history.at(-1) ?? null, recap: rules.recap?.(state) ?? null,
       matchmaking: false, chatUnread: 0, joinCode: null, rematch: null,
       view: { ...rules.view(state, g.seat), history },
     };
@@ -164,6 +164,7 @@ export function createLocalGames(computer: ComputerPlayer, options: LocalOptions
 
   /** How many moves to drop to be back on the player's turn before their last move. */
   function undoTo(g: Saved): number | null {
+    if (computer.undo === false) return null;
     const mine = replay(g).seats.lastIndexOf(g.seat);
     return mine === -1 || g.resigned ? null : mine;
   }

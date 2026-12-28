@@ -600,7 +600,7 @@ export async function startMatchGame(game: MatchGame, root: HTMLElement = docume
       find('.board-status').textContent = `${text}.${view.isMyTurn ? ' Your move.' : ''}`;
     }
     if (!lobby && view.status !== 'abandoned') {
-      board ??= game.mount(find('.board-host'), { controls, play, toast, haptic });
+      board ??= game.mount(find('.board-host'), { controls, strip: find('.turn-strip'), play, toast, haptic });
       showBoard(fresh);
     }
     renderBars(view);

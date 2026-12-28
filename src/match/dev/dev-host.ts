@@ -10,7 +10,7 @@ import { FAKE_ME, FAKE_PEOPLE, FakeMatches, type FakeRules } from '../fake-serve
 export interface DevHostOptions<S> {
   game: string;
   rules: FakeRules<S>;
-  /** Moves already made in the first game, the player's first. An even number, so it's their turn. */
+  /** Moves already made in the first game, the player's first. Stop on their turn. */
   opening: Record<string, unknown>[];
   /** A whole game, won by whoever moved first. */
   won?: Record<string, unknown>[];
@@ -35,9 +35,10 @@ export function startDevHost<S>({ game, rules, opening, won }: DevHostOptions<S>
     const mine = server.add([pip]);
     const playOut = (m: typeof mine, moves: Record<string, unknown>[]): void => {
       for (const move of moves) {
-        const seat = m.history.length % 2;
-        m.state = rules.apply(m.state, seat, move).state;
-        m.history.push({ ply: m.history.length, seat, move, scoreDelta: 0 });
+        const { state, again } = rules.apply(m.state, m.turn, move);
+        m.state = state;
+        m.history.push({ ply: m.history.length, seat: m.turn, move, scoreDelta: 0 });
+        if (!again) m.turn = 1 - m.turn;
       }
     };
     playOut(mine, opening);

@@ -335,7 +335,7 @@ export class FakeMatches<S> {
       turnSeat: active ? m.turn : null, turnDeadline: null,
       turnStartedAt: active ? new Date(m.turnStartedAt).toISOString() : null,
       winnerSeat: m.winner, mySeat: me.seat, mySeatStatus: me.status, isMyTurn: active && m.turn === me.seat,
-      updatedAt: new Date(m.updatedAt).toISOString(), lastMove: m.history.at(-1) ?? null, recap: null,
+      updatedAt: new Date(m.updatedAt).toISOString(), lastMove: m.history.at(-1) ?? null, recap: this.o.rules.recap?.(m.state) ?? null,
       matchmaking: m.matchmaking, chatUnread: m.chat.length - m.chatSeen,
       joinCode: m.status === 'lobby' ? m.joinCode : null,
       view: m.status === 'lobby' ? {} : { ...this.o.rules.view(m.state, me.seat), history: m.history },
