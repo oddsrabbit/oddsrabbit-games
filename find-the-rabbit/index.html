@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <!-- Edge to edge: the header row sits beside the app's floating back
+         button. Must come before the SDK script. See
+         ../docs/game-header-guidelines.md. -->
+    <meta name="oddsrabbit-chrome" content="edge" />
+    <title>Find the Rabbit</title>
+    <!-- The shared styles first, so ours have the last word. -->
+    <link rel="stylesheet" href="../leaderboard-v1.css?v=__UI_VERSION__" />
+    <link rel="stylesheet" href="./styles.css?v=__BUILD_ID__" />
+    <script src="../sdk-v1.js?v=__SDK_VERSION__"></script>
+    <script src="../leaderboard-v1.js?v=__UI_VERSION__"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <div class="row">
+          <div class="pill scores">
+            <span class="score"><i>Daily</i><b id="number">#</b></span>
+            <span class="best"><i>Streak</i><b id="streak">0</b></span>
+          </div>
+          <button type="button" class="pill icon" id="boards" aria-label="Leaderboard" hidden>
+            <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path d="M4 2h8v3a4 4 0 0 1-8 0z" fill="currentColor" /><path d="M4 3H2v1.5A2.5 2.5 0 0 0 4.5 7M12 3h2v1.5A2.5 2.5 0 0 1 11.5 7" fill="none" stroke="currentColor" stroke-width="1.3" /><rect x="7" y="8.5" width="2" height="3" fill="currentColor" /><rect x="4.5" y="11.5" width="7" height="2.5" rx=".6" fill="currentColor" /></svg>
+          </button>
+          <button type="button" class="pill icon" id="pause" aria-label="Pause">
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="3.5" y="3" width="3" height="10" rx="1" fill="currentColor" /><rect x="9.5" y="3" width="3" height="10" rx="1" fill="currentColor" /></svg>
+          </button>
+        </div>
+        <div class="poster">
+          <img id="portrait" alt="" width="62" height="77" />
+          <div class="who" aria-live="polite">
+            <strong id="name">Find the Rabbit</strong>
+            <span id="clue">Ears, outfit, pattern</span>
+          </div>
+          <div class="timer" id="timer">
+            <span class="steps" id="steps" role="img"></span>
+            <span id="time">0:00</span>
+          </div>
+        </div>
+      </header>
+      <main>
+        <canvas id="crowd" role="img" aria-label="A crowd of animals. Tap the rabbit on the card."></canvas>
+        <p id="announce" class="unseen" role="status" aria-live="assertive"></p>
+      </main>
+    </div>
+    <!-- The home screen (look 3, "Five frames"): the same page before, during and after. main.ts fills it. -->
+    <section id="home" aria-labelledby="home-title" hidden>
+      <div class="row">
+        <button type="button" class="pill icon" id="help" aria-label="How to play"><b aria-hidden="true">?</b></button>
+        <button type="button" class="pill icon" id="home-boards" aria-label="Leaderboard" hidden>
+          <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path d="M4 2h8v3a4 4 0 0 1-8 0z" fill="currentColor" /><path d="M4 3H2v1.5A2.5 2.5 0 0 0 4.5 7M12 3h2v1.5A2.5 2.5 0 0 1 11.5 7" fill="none" stroke="currentColor" stroke-width="1.3" /><rect x="7" y="8.5" width="2" height="3" fill="currentColor" /><rect x="4.5" y="11.5" width="7" height="2.5" rx=".6" fill="currentColor" /></svg>
+        </button>
+      </div>
+      <h1 id="home-title">Find the Rabbit</h1>
+      <p class="date" id="home-date"></p>
+      <ol class="wall" id="wall"></ol>
+      <div class="middle" id="home-middle" aria-live="polite"></div>
+      <div class="mini" id="mini" hidden></div>
+      <button type="button" class="btn primary" id="home-go"></button>
+      <p class="foot" id="home-foot"></p>
+    </section>
+    <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="card-title" hidden><div class="card" id="card" tabindex="-1"></div></div>
+    <!-- Out here, over the home screen and the share card. -->
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./main.js?v=__BUILD_ID__"></script>
+  </body>
+</html>
