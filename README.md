@@ -48,6 +48,7 @@ bubble-merge/   Bubble Merge — drop-and-merge bubble puzzle, three scenes, two
 four-in-a-row/  Four in a Row — async two-player (rules: ConnectFourRules.php) on src/match, plus the computer
 find-the-rabbit/ Find the Rabbit — daily search for a rabbit in five crowds, ranked on time
 sea-battle/     Sea Battle — async two-player (rules: SeaBattleRules.php) on src/match, plus the computer
+pool/           Pool — async 8-ball (rules: PoolRules.php, physics: PoolPhysics.php) on src/match, plus the computer
 chinese-checkers/ Chinese Checkers — async star race for 2–4 (rules: ChineseCheckersRules.php), plus the computer
 docs/           Deploy cache policy, header guidelines, proposals
 scripts/        sync-public-sdk.mjs
@@ -55,7 +56,7 @@ scripts/        sync-public-sdk.mjs
 
 `npm install && npm run build` produces `dist/`; `npm test` runs the unit
 tests. `rabbit-pets/`, `word-battle/`, `chess/`, `word-rush/`,
-`rabbit-paint/`, `rabbit-sudoku/`, `chinese-checkers/`, `four-in-a-row/`, `sea-battle/` and `find-the-rabbit/` have their own `package.json` and build: build the root first,
+`rabbit-paint/`, `rabbit-sudoku/`, `chinese-checkers/`, `four-in-a-row/`, `sea-battle/`, `pool/` and `find-the-rabbit/` have their own `package.json` and build: build the root first,
 since they read its `dist/` and `src/`, then see each game's README.
 
 **Deploying:** every push to `main` deploys, except one that only touches docs

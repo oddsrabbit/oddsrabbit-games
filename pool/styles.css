@@ -1,0 +1,70 @@
+/* Pool, over the shared match screens (../src/match/match.css). */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("./fonts/bricolage-grotesque-800-latin.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+:root { --display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+/* ---- the room round the table */
+:root { --room: #2a2320; --on-room: #f4ead6; --soft: #c5b7a0; --mine: #f0c66a; --panel: #3b312c; --edge: #5b4c43; --stick: #e6c48c; --hot: #d8342c; --lit: #5a4326; --lit-ink: #f0c66a; }
+html[data-theme="dark"] .list-band { filter: brightness(0.82); }
+.list-band > canvas { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
+:root { --band: radial-gradient(circle at 50% 78%, #2a9168, #15623f 78%); }
+.hero-art { width: auto; }
+.hero-art canvas, .choose-art canvas { display: block; margin: 0 auto; }
+
+html[data-screen="match"] { --oddsrabbit-edge-top: var(--room); }
+html[data-screen="match"], html[data-screen="match"] body { background: var(--room); }
+.screen-match { --ink: var(--on-room); --muted: var(--soft); --turn: var(--mine); --line: var(--edge); --card: var(--panel); --bg: var(--room); --up-bg: var(--lit); --up-ink: var(--lit-ink); color: var(--ink); gap: 6px; }
+.screen-match :is(.player, .icon-button, .back-button, .review-bar, .over-card, .stall, .share-card, .subtle) { --bg: var(--room); color: var(--ink); }
+
+/* The lit name says whose turn it is, and the table says what happened: the lines and the bar that would say so give it their room. */
+.screen-match:not(.is-lobby) :is(.wait-bar, .turn-strip, .last-move), .screen-match .game-controls { display: none !important; }
+/* Until the balls stop, nothing says how the shot turned out. */
+.screen-match.is-rolling .player { border-color: var(--line); box-shadow: none; background: var(--panel); }
+.screen-match.is-rolling .player-score { color: var(--muted); }
+.screen-match .game-over.is-fresh { animation-delay: var(--over-wait, 1.4s); }
+
+/* ---- the table */
+/* The cue may reach past the table, under the words and buttons but never cut off. */
+html[data-screen="match"] body { overflow: hidden; }
+.screen-match, .screen-match .board-wrap { overflow: visible; }
+.screen-match > :is(.bar, .stall, .review-bar) { position: relative; z-index: 1; }
+.pool-table, .pool-air { position: absolute; pointer-events: none; }
+.pool-trays, .pool-main { position: relative; }
+.pool-board { touch-action: none; }
+.pool-board { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 0 6px 2px; user-select: none; -webkit-user-select: none; }
+.pool-trays { display: flex; justify-content: space-between; gap: 10px; min-height: 18px; font-size: 12px; line-height: 18px; color: var(--soft); white-space: nowrap; }
+.pool-tray { display: flex; gap: 3px; align-items: center; }
+.pool-tray canvas { width: 17px; height: 17px; }
+.pool-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.pool-felt { position: relative; flex: 1; min-width: 0; touch-action: none; outline: none; cursor: crosshair; border-radius: 14px; }
+.is-keys .pool-felt:focus-visible { outline: 2px solid var(--mine); outline-offset: -2px; }
+.pool-say { position: absolute; z-index: 3; left: 50%; top: 9%; transform: translateX(-50%); width: max-content; box-sizing: border-box; max-width: 82%; margin: 0; padding: 9px 15px; border-radius: 14px; background: var(--panel); color: var(--on-room); border: 1.5px solid var(--edge); font-size: 14px; font-weight: 700; text-align: center; pointer-events: none; animation: said 0.2s ease-out; }
+.pool-say.is-low { top: auto; bottom: 9%; }
+.pool-say[hidden] { display: none; }
+@keyframes said { from { opacity: 0; translate: 0 8px; } }
+
+.pool-side { flex: none; min-height: 52px; display: flex; gap: 12px; align-items: center; opacity: 0.38; transition: opacity 0.2s; }
+.is-live .pool-side { opacity: 1; }
+.pool-spin { flex: none; position: relative; width: 52px; height: 52px; padding: 0; border-radius: 50%; border: 2px solid var(--edge); background: radial-gradient(circle at 34% 28%, #fff, #efe7d6 60%, #cfc4ae); cursor: pointer; }
+.pool-spin i, .pool-big i { position: absolute; left: 50%; top: 50%; border-radius: 50%; background: var(--hot); transform: translate(-50%, -50%) translate(calc(var(--sx, 0) * var(--reach)), calc(var(--sy, 0) * var(--reach))); }
+.pool-spin { --reach: 17px; }
+.pool-spin i { width: 11px; height: 11px; }
+.pool-power { --p: 0; position: relative; flex: 1; height: 52px; box-sizing: border-box; border-radius: 14px; border: 2px solid var(--edge); background: var(--panel); overflow: hidden; touch-action: none; cursor: grab; }
+.pool-fill { position: absolute; inset: 0; background: linear-gradient(to right, #5fbf6a, #f2c230 38%, var(--hot) 74%); clip-path: inset(0 calc(100% - var(--p) * 72% - 6px) 0 0); opacity: 0.9; }
+.pool-stick { position: absolute; left: calc(var(--p) * 72% + 8px); top: 50%; width: 110%; height: 12px; margin-top: -6px; border-radius: 3px 0 0 3px; background: linear-gradient(to right, var(--hot) 0 6px, var(--stick) 6px); box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.18); }
+.pool-power b { position: absolute; right: 12px; top: 50%; margin-top: -9px; font: 800 17px/1 var(--display); color: var(--on-room); text-shadow: 0 0 4px var(--panel), 0 0 4px var(--panel); }
+:is(.pool-power, .pool-spin):focus-visible { outline: 2px solid var(--mine); outline-offset: 2px; }
+
+.pool-sheet { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 0.35); border-radius: 14px; }
+.pool-spin-card { width: min(250px, 88%); padding: 16px; box-sizing: border-box; border-radius: 18px; background: var(--panel); border: 2px solid var(--edge); text-align: center; color: var(--on-room); }
+.pool-spin-card p { margin: 0; font-weight: 700; font-size: 15px; }
+.pool-spin-card .pool-hint { font-size: 13px; font-weight: 500; color: var(--soft); min-height: 34px; }
+.pool-big { --reach: 58px; position: relative; width: 160px; height: 160px; margin: 12px auto; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff, #efe7d6 60%, #cfc4ae); touch-action: none; cursor: pointer; }
+.pool-big::before { content: ""; position: absolute; inset: 14%; border-radius: 50%; border: 1.5px dashed rgb(0 0 0 / 0.22); }
+.pool-big i { width: 28px; height: 28px; }
+.pool-spin-buttons { display: flex; gap: 8px; }
+.pool-spin-buttons button { flex: 1; min-height: 44px; }

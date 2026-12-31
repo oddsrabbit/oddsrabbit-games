@@ -13,6 +13,8 @@ interface Saved {
   /** The player's seat. Seat 0 moves first. */
   seat: number;
   moves: Record<string, unknown>[];
+  /** What `rules.initial` was given. Missing in games saved before there was one. */
+  seed?: number;
   /** Goes up on every change, a take-back included. */
   version: number;
   updatedAt: number;
@@ -60,17 +62,26 @@ export function createLocalGames(computer: ComputerPlayer, options: LocalOptions
 
   const levelOf = (id: string) => computer.levels.find((l) => l.id === id) ?? computer.levels[0]!;
 
+  type Position = { moves: Record<string, unknown>[]; state: ReturnType<typeof rules.initial>; turn: number; seats: number[] };
+  /** Where each game had got to when last asked, so a new move doesn't play the whole game again. */
+  const reached = new WeakMap<Saved, Position>();
+
   /** The position after the moves so far. Throws when one isn't legal. */
   function replay(g: Saved) {
-    let state = rules.initial(2);
-    let turn = 0;
-    const seats: number[] = [];
-    for (const move of g.moves) {
+    let at = reached.get(g);
+    // Moves were taken back since: from the start.
+    if (!at || at.moves.length > g.moves.length || at.moves.some((m, i) => m !== g.moves[i])) {
+      at = { moves: [], state: rules.initial(2, g.seed), turn: 0, seats: [] };
+    }
+    let { state, turn } = at;
+    const seats = [...at.seats];
+    for (const move of g.moves.slice(at.moves.length)) {
       const next = rules.apply(state, turn, move);
       state = next.state;
       seats.push(turn);
       if (!next.again) turn = 1 - turn;
     }
+    reached.set(g, { moves: [...g.moves], state, turn, seats });
     return { state, turn, seats, outcome: rules.outcome(state) };
   }
 
@@ -155,7 +166,7 @@ export function createLocalGames(computer: ComputerPlayer, options: LocalOptions
   function add(level: string, seat: number): MatchView {
     const g: Saved = {
       uuid: `computer-${now().toString(36)}-${Math.floor(random() * 1e9).toString(36)}`,
-      level, seat, moves: [], version: 1, updatedAt: now(),
+      level, seat, moves: [], seed: Math.floor(random() * 2 ** 31), version: 1, updatedAt: now(),
     };
     games.set(g.uuid, g);
     save();

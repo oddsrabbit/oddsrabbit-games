@@ -35,8 +35,12 @@ export interface MatchBoard {
 
 /** A game's rules, for games played on the device. The server has its own copy. */
 export interface GameRules<S> {
-  initial(seats: number): S;
-  /** Throws an Error with the reason when the move isn't legal. `again` keeps the turn. */
+  /** `seed` is a whole number, for a game with chance in how it's set up: the same one gives the same start. */
+  initial(seats: number, seed?: number): S;
+  /**
+   * Throws an Error with the reason when the move isn't legal. `again` keeps the
+   * turn. Never changes `state` itself: positions are kept and played on from.
+   */
   apply(state: S, seat: number, move: Record<string, unknown>): { state: S; again?: boolean };
   /** Null while the game goes on; `winner: null` is a draw. */
   outcome(state: S): { winner: number | null } | null;

@@ -78,7 +78,7 @@ export class FakeMatches<S> {
     const m: Match<S> = {
       uuid: uuid(++this.count, 'a'), status: options.lobby ? 'lobby' : 'active', version: 1, seats,
       players: people.map((p, seat) => ({ seat, person: p, status: 'joined' })),
-      joinCode: null, matchmaking: false, state: this.o.rules.initial(seats), turn: options.first ?? 0,
+      joinCode: null, matchmaking: false, state: this.o.rules.initial(seats, Math.floor(this.o.random() * 2 ** 31)), turn: options.first ?? 0,
       turnStartedAt: this.o.now(), updatedAt: this.o.now(), winner: null, history: [], chat: [], chatSeen: 0,
       rematch: { mine: false, theirs: false, next: null }, away: options.away ?? false,
     };

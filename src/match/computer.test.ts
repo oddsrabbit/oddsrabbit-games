@@ -70,6 +70,41 @@ test('games survive a reload; finished and damaged ones do not', () => {
   assert.deepEqual(open().list(), []);
 });
 
+test('a game keeps the seed it started with, and one saved without a seed still opens', () => {
+  const given: (number | undefined)[] = [];
+  const kept: Record<string, string> = {};
+  const storage = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => void (kept[k] = v) };
+  const open = () => createLocalGames(
+    { rules: { ...rules, initial: (seats, seed) => { given.push(seed); return rules.initial(seats); } }, levels: [{ id: 'easy', name: 'Easy', blurb: '' }], choose: () => ({ col: 6 }) },
+    { gameId: 'connect4', key: 'k', me, storage, random: () => 0.25 }
+  );
+  open().create('easy');
+  open();
+  assert.deepEqual([...new Set(given)], [2 ** 29]);
+  const { seed: _seed, ...old } = JSON.parse(kept.k!)[0];
+  kept.k = JSON.stringify([old]);
+  assert.equal(open().list().length, 1);
+  assert.equal(given.at(-1), undefined);
+});
+
+test('a new move is played on from the last position, not from the start', () => {
+  let played = 0;
+  const games = createLocalGames(
+    { rules: { ...rules, apply: (state, seat, move) => { played++; return rules.apply(state, seat, move); } }, levels: [{ id: 'easy', name: 'Easy', blurb: '' }], choose: () => ({ col: 6 }) },
+    { gameId: 'connect4', key: 'k', me, storage: null, thinkMs: 10, random: () => 0 }
+  );
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const { matchUuid } = games.create('easy');
+  games.watch(matchUuid, () => undefined);
+  for (const col of [0, 1]) {
+    games.move(matchUuid, { col });
+    mock.timers.tick(10);
+  }
+  // Four moves, and the player's two were checked first.
+  assert.equal(played, 6);
+  mock.timers.reset();
+});
+
 test('a guest’s games move to their account when they sign in', () => {
   const { open, kept } = setup();
   const g = open().create('easy');
